@@ -922,6 +922,8 @@ static void beginPunch(FormStrike* this, Player* p, int zora, unsigned stage)
 {
     if (!zora && stage == 2)
         gFormAttackDistortion = goronFinisherDistortion;
+    if (zora)
+        this->base.zoraFinArmed = 1;
     this->base.mmAttack = zora ? 23 : 8;
     for (int i = 0; i < 3; ++i) this->sweep[i].active = 0;
     for (int i = 0; i < 2; ++i) {
@@ -1313,7 +1315,8 @@ static int zoraFinChange(FormStrike* this, PlayState* play, Player* p, Input* in
             !(p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || zoraContextAction(play, p) || (input->cur.button & R_TRIG))
             return 0;
         int away = this->base.zoraFinArmed && (input->press.button & A_BUTTON) &&
-            !zoraTargeting(p, input) && ABS(input->rel.stick_x) < 8 && ABS(input->rel.stick_y) < 8;
+            !(input->cur.button & Z_TRIG) && !p->focusActor &&
+            ABS(input->rel.stick_x) < 20 && ABS(input->rel.stick_y) < 20;
         if (!away) {
             if (input->press.button & B_BUTTON)
                 this->base.zoraFinArmed = 1;

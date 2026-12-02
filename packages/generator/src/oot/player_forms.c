@@ -53,6 +53,7 @@ static FormCombatActor* sDrawCombat;
 static void (*sDrawAppendage)(PlayState*, int, Player*, FormAnim, const FormInstrumentState*);
 static ALIGNED(16) Vec3s sPose[23];
 static void* sNativeAgeProperties;
+s32 SurfaceType_GetMaterial(CollisionContext*, CollisionPoly*, s32);
 static ALIGNED(8) u8 sFormAgeProperties[0xd4];
 static const Gfx kFormCull[] = {
     gsSPSetGeometryMode(G_CULL_BACK), gsSPEndDisplayList(),
@@ -506,6 +507,18 @@ void OotForm_AfterUpdate(PlayState* play, Player* player)
         recordWaterReturn(play, player);
     if (activeCombat && activeCombat->actor.update && activeCombat->afterPlayerUpdate)
         activeCombat->afterPlayerUpdate(activeCombat, play, player);
+    if ((item == ITEM_OOT_FORM_DEKU || item == ITEM_OOT_FORM_ZORA) &&
+        !(player->stateFlags1 & PLAYER_STATE1_DEAD) &&
+        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && player->actor.floorPoly)
+    {
+        s32 floorType = SurfaceType_GetFloorType(&play->colCtx, player->actor.floorPoly, player->actor.floorBgId);
+        s32 material = SurfaceType_GetMaterial(&play->colCtx, player->actor.floorPoly, player->actor.floorBgId);
+        if (floorType == FLOOR_TYPE_2 || floorType == FLOOR_TYPE_3 || material == 7)
+        {
+            memset(player->flameTimers, 40, sizeof(player->flameTimers));
+            player->isBurning = 1;
+        }
+    }
     if (item == ITEM_OOT_FORM_GORON)
     {
         if ((player->stateFlags1 & PLAYER_STATE1_26) || (activeCombat && activeCombat->interrupted))

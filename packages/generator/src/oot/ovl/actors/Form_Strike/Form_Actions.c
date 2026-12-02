@@ -51,6 +51,11 @@ static void queuePose(PlayState* play, const ComboImportedPlayerAnimationHeader*
 
 void Form_UpdateBodyBurn(PlayState* play, Player* player)
 {
+    if ((player->stateFlags1 & PLAYER_STATE1_DEAD) &&
+        player->skelAnime.curFrame >= player->skelAnime.endFrame &&
+        !play->transitionTrigger) {
+        return;
+    }
     if (!(player->stateFlags1 & PLAYER_STATE1_DEAD) &&
         (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !player->csAction &&
         !play->transitionTrigger && !Player_InCsMode(play)) {

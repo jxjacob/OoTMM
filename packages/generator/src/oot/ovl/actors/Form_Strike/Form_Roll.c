@@ -113,11 +113,14 @@ static int rollWallHit(FormCombatActor* combat, PlayState* play, Player* player,
     Actor* tree = player->cylinder.base.oc;
     int hitTree = (player->cylinder.base.ocFlags1 & OC1_HIT) && tree &&
         tree->id == ACTOR_EN_WOOD02 && ABS((s32)(s16)(state->yaw - tree->yawTowardsPlayer)) > 0x6000;
+    if ((actor->bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) && !hitTree &&
+        !(actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT))
+        return 0;
     s16 incidence = state->yaw - (actor->wallYaw + 0x8000);
 
     int frontal = hitTree || ((actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
                               ABS((s32)incidence) < 0x1c00);
-    if (!frontal && !(actor->bgCheckFlags & BGCHECKFLAG_WALL))
+    if (!frontal && (!(actor->bgCheckFlags & BGCHECKFLAG_WALL) || !actor->wallPoly))
         return 0;
     if (frontal) {
         if (hitTree) tree->home.rot.y = 1;
