@@ -55,7 +55,7 @@
   events:
     #STICKS: "can_kill_baba_sticks"  #Big Deku Baba here
     #NUTS: "can_kill_baba_nuts" #Big Deku Baba here
-    DEKU_MQ_BEFORE_COMPASS_EYE_SWITCH: "can_use_slingshot || can_use_bow"
+    DEKU_MQ_BEFORE_COMPASS_EYE_SWITCH: "can_hit_eye_switch"
   locations:
     "MQ Deku Tree Heart Before Compass": "true"
     "MQ Deku Tree Grass Room Before Compass 1": "can_cut_grass"
@@ -151,11 +151,11 @@
   dungeon: DT
   exits:
     "MQ Deku Tree Lobby": "true"
-    "MQ Deku Tree Basement Ledge": "is_adult || event(DEKU_BLOCK) || trick(OOT_DEKU_SKIP) || can_use_ice_arrow_platforms ||  has_hover_boots || hookshot_anywhere || climb_anywhere"
+    "MQ Deku Tree Basement Ledge": "is_tall || event(DEKU_BLOCK) || trick(OOT_DEKU_SKIP) || can_use_ice_arrow_platforms ||  has_hover_boots || hookshot_anywhere || climb_anywhere"
     "MQ Deku Tree Room Before Water Room Entry Door": "true"
   events:
     DEKU_MQ_WATER_PATH_TORCH1: "has_fire || can_use_sticks" #You need to go through the next room with fire sticks for this event.
-    DEKU_MQ_BASEMENT_EYE_SWITCH: "can_use_bow || can_use_slingshot"
+    DEKU_MQ_BASEMENT_EYE_SWITCH: "can_hit_eye_switch"
   locations:
     "MQ Deku Tree Basement Chest": "can_use_sticks || has_fire"
     "MQ Deku Tree Grass Basement Lower 1": "can_cut_grass"

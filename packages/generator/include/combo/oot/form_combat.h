@@ -1,0 +1,176 @@
+#ifndef COMBO_OOT_FORM_COMBAT_H
+#define COMBO_OOT_FORM_COMBAT_H
+#include <combo/oot/form.h>
+#include <combo/custom_animations.h>
+
+#define FORM_DROPPED_NUT_IMPACT 1
+enum {
+    FORM_ACTION_IDLE, FORM_ACTION_DEKU_SPIN, FORM_ACTION_BUBBLE,
+    FORM_ACTION_PUNCH_LEFT, FORM_ACTION_PUNCH_RIGHT, FORM_ACTION_FINISHER,
+    FORM_ACTION_FIN_AIM, FORM_ACTION_FIN_THROW, FORM_ACTION_BURROW,
+    FORM_ACTION_LAUNCH, FORM_ACTION_GLIDE, FORM_ACTION_DEITY_SLASH,
+    FORM_ACTION_GORON_POUND, FORM_ACTION_ZORA_BARRIER, FORM_ACTION_FIN_CATCH,
+    FORM_ACTION_GLIDE_STRUGGLE, FORM_ACTION_GLIDE_CANCEL, FORM_ACTION_GLIDE_EXPIRE,
+    FORM_ACTION_ZORA_JUMPKICK, FORM_ACTION_ZORA_JUMPKICK_LAND, FORM_ACTION_DEKU_HOP_SPIN,
+    FORM_ACTION_WATER_FAIL, FORM_ACTION_PUNCH_RECOIL, FORM_ACTION_FIN_CHANGE
+};
+typedef struct {
+    u8 rolling;
+    u8 spikeCharge;
+    u8 spikes;
+    u8 magicTimer;
+    s16 angle;
+    s16 velocity;
+    s16 yaw;
+    s16 shapeYaw;
+    s16 bank;
+    u8 bounce;
+    u8 curlFrame;
+    f32 speed;
+    f32 squash;
+    f32 squashVelocity;
+    f32 slip;
+    s16 steeringYaw;
+    s16 driftAngle;
+    s16 driftYaw;
+    u8 inputLock;
+} FormGoronRollState;
+enum {
+    FORM_SWIM_NONE, FORM_SWIM_START, FORM_SWIM_FAST, FORM_SWIM_EXIT,
+    FORM_SWIM_AIR, FORM_SWIM_BONK, FORM_SWIM_ENTER, FORM_SWIM_WAIT,
+    FORM_SWIM_SLOW, FORM_SWIM_SURFACE, FORM_SWIM_TARGET,
+};
+typedef struct {
+    f32 speed;
+    f32 frame;
+    f32 finScale;
+    s16 pitch;
+    s16 yaw;
+    s16 bank;
+    s16 bankVelocity;
+    s16 bankDraw;
+    u8 phase;
+    u8 released;
+    u8 bounce;
+    u8 timer;
+} FormZoraSwimState;
+typedef struct {
+    /* The pose clock is shared with the resident combat pose selection. */
+    u16 animationFrame;
+    u8 instrumentFrame;
+    u8 noteTimers[5];
+    f32 poseFrame;
+    f32 displayFrame;
+    s16 handPhase[2];
+    u8 strumTimer;
+    u8 closing;
+    s8 armNotes[2];
+    u8 staffPosition;
+    u8 playback;
+} FormInstrumentState;
+typedef struct {
+    const ComboImportedPlayerAnimationHeader* previous;
+    FormGoronRollState* goronRoll;
+    FormZoraSwimState* zoraSwim;
+    u16* animationFrame;
+    Vec3s* joints;
+} FormPoseState;
+typedef struct FormCombatActor {
+    Actor actor;
+    void (*input)(Actor*, PlayState*, Player*, Input*);
+    s16 flowerPetalAngle;
+    u8 action;
+    u8 mmAttack;
+    s16 barrierAlpha;
+    const ComboImportedPlayerAnimationHeader* meleePose;
+    u8 meleeFrame;
+    u8 poseUpperBody;
+    const Vec3s* drawPose;
+    f32 zoraFinFrame;
+    SkelAnime rootMotion;
+    void (*afterPoundMove)(Actor*, PlayState*, Player*);
+    int (*skipBodyCollision)(struct FormCombatActor*, PlayState*, Player*);
+    void (*drawAttack)(Actor*, PlayState*, Player*, int);
+    void (*drawBarrier)(struct FormCombatActor*, PlayState*, u8*, u32, int);
+    void (*waterHop)(Actor*, PlayState*, Player*, u8*);
+    u8 spinEffects; /* bit 0: ground particles, bit 1: active hat trail */
+    u8 aiming;
+    s16 aimPitch;
+    s16 aimYaw;
+    u8 bubbleAimMode;
+    s16 (*cameraMode)(struct FormCombatActor*, Camera*, s16);
+    void (*aimLimb)(struct FormCombatActor*, Player*, int, Gfx**, Vec3f*, Vec3s*);
+    const ComboImportedPlayerAnimationHeader* waterPose;
+    u8 waterFrame;
+    const FormGoronRollState* roll;
+    void (*drawGoronRoll)(struct FormCombatActor*, PlayState*, Player*, const FormGoronRollState*);
+    u8 meleeRootMotion;
+    void (*updateGoronRoll)(struct FormCombatActor*, PlayState*, Player*, Input*, FormGoronRollState*);
+    u8 goronMagicFlash;
+    f32 bubbleCharge;
+    void (*updateZoraSwim)(struct FormCombatActor*, PlayState*, Player*, Input*, FormZoraSwimState*);
+    void (*afterZoraSwim)(struct FormCombatActor*, PlayState*, Player*, FormZoraSwimState*);
+    const ComboImportedPlayerAnimationHeader* swimPose;
+    u8 swimFrame;
+    FormZoraSwimState* swimState;
+    u8 zoraFinArmed;
+    u8 guardBlocked;
+    u8 interrupted;
+    void (*afterPlayerUpdate)(struct FormCombatActor*, PlayState*, Player*);
+    void (*afterDeityUpdate)(struct FormCombatActor*, PlayState*, Player*);
+    int (*drawGuard)(struct FormCombatActor*, PlayState*, Player*);
+    int (*waterOwnsAction)(struct FormCombatActor*, PlayState*, Player*);
+    int (*playerAction)(struct FormCombatActor*, PlayState*, Player*);
+    int (*waterEffects)(struct FormCombatActor*, PlayState*, Player*);
+    const ComboImportedPlayerAnimationHeader* (*instrumentPose)(PlayState*, u8, FormInstrumentState*, Vec3s*);
+    void (*drawAppendage)(PlayState*, int, Player*, const ComboImportedPlayerAnimationHeader*, const FormInstrumentState*);
+    void (*applyBoots)(PlayState*, Player*, const s16 [2][18]);
+    const ComboImportedPlayerAnimationHeader* (*selectPose)(struct FormCombatActor*, PlayState*, Player*, FormPoseState*);
+} FormCombatActor;
+extern Camera* gOotFormAimCamera;
+extern Camera* gOotMovementCamera;
+extern s16 (*gOotTravelAngle)(Camera*, s16, s16, s16);
+extern const s16* gOotMovementCameraData;
+extern s16 gOotMovementCameraMode;
+extern s16 gOotMovementCameraSetting;
+extern Vec3f (*gOotMovementEye)(Vec3f*, VecSphGeo*, VecSphGeo*);
+extern void (*gFormAttackDistortion)(Camera*);
+extern int (*gFormDrawHud)(PlayState*);
+extern void (*gFormUpdateHud)(PlayState*, int);
+extern void* gFormHudALabel;
+int Form_DrawHud(PlayState* play);
+void Form_UpdateHud(PlayState* play, int after);
+FormCombatActor* OotForm_CombatActor(PlayState* play);
+FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player);
+u8 OotForm_CombatAction(PlayState* play);
+void comboEnemySfxActor(Actor* actor, u16 sfx);
+void comboEnemySfxFlagged(Actor* actor, u16 sfx);
+enum { FORM_BUBBLE_AIM_NONE, FORM_BUBBLE_AIM_FREE, FORM_BUBBLE_AIM_PARALLEL, FORM_BUBBLE_AIM_ACTOR };
+int Form_DekuAimMode(PlayState* play, Player* player, Input* input, int previous);
+void Form_UpdateAim(FormCombatActor* combat, Player* player, Input* input);
+s16 Form_AimCameraMode(FormCombatActor* combat, Camera* camera, s16 mode);
+void Form_AimLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList, Vec3f* pos, Vec3s* rot);
+void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* player, Input* input, FormGoronRollState* state);
+void Form_ResetGoronMagic(FormCombatActor* combat, PlayState* play);
+void Form_UpdateZoraSwim(FormCombatActor* combat, PlayState* play, Player* player, Input* input, FormZoraSwimState* state);
+void Form_AfterZoraSwim(FormCombatActor* combat, PlayState* play, Player* player, FormZoraSwimState* state);
+int Form_RunZoraAction(FormCombatActor* combat, PlayState* play, Player* player);
+int Form_ZoraWaterEffects(FormCombatActor* combat, PlayState* play, Player* player);
+int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player);
+void Form_ApplyBoots(PlayState* play, Player* player, const s16 boots[2][18]);
+extern void (*gFormUpdateBodyBurn)(PlayState*, Player*);
+void Form_UpdateBodyBurn(PlayState* play, Player* player);
+extern void (*gFormGetItemCamera)(Camera*, f32*);
+void Form_GetItemCamera(Camera* camera, f32* playerHeight);
+const ComboImportedPlayerAnimationHeader* Form_SelectPose(FormCombatActor* combat, PlayState* play, Player* player, FormPoseState* state);
+const ComboImportedPlayerAnimationHeader* Form_InstrumentPose(PlayState* play, u8 item, FormInstrumentState* state, Vec3s* pose);
+void Form_DrawAppendage(PlayState* play, int limb, Player* player, const ComboImportedPlayerAnimationHeader* animation, const FormInstrumentState* state);
+void Form_DrawZoraFins(FormCombatActor* combat, PlayState* play, Player* player, int limb);
+void Form_ZoraLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList, Vec3f* pos, Vec3s* rot);
+void Form_GuardBefore(FormCombatActor* combat, PlayState* play, Player* player);
+void Form_GuardAfter(FormCombatActor* combat, PlayState* play, Player* player);
+void Form_GuardReset(FormCombatActor* combat);
+void Form_GuardDestroy(FormCombatActor* combat, PlayState* play);
+void Form_GuardLimb(FormCombatActor* combat, PlayState* play, Player* player, int limb);
+int Form_GuardDraw(FormCombatActor* combat, PlayState* play, Player* player);
+#endif

@@ -3,6 +3,7 @@
 #include <combo/player.h>
 #include <combo/mask.h>
 #include <combo/inventory.h>
+#include <combo/oot/form_combat.h>
 
 ALIGNED(16) static u32 sIconHeader[2];
 
@@ -60,6 +61,18 @@ void comboItemIcon(void* dst, int itemId)
 {
     switch (itemId)
     {
+    case ITEM_OOT_FORM_DEKU:
+        LoadMmItemIcon(dst, ITEM_MM_MASK_DEKU);
+        break;
+    case ITEM_OOT_FORM_GORON:
+        LoadMmItemIcon(dst, ITEM_MM_MASK_GORON);
+        break;
+    case ITEM_OOT_FORM_ZORA:
+        LoadMmItemIcon(dst, ITEM_MM_MASK_ZORA);
+        break;
+    case ITEM_OOT_FORM_FIERCE_DEITY:
+        LoadMmItemIcon(dst, ITEM_MM_MASK_FIERCE_DEITY);
+        break;
     case ITEM_OOT_MASK_BLAST:
         LoadMmItemIcon(dst, ITEM_MM_MASK_BLAST);
         break;
@@ -209,6 +222,9 @@ void Interface_UpdateButtonsPart2Wrapper(PlayState* play)
     u8 itemId;
     u8 buttons[3];
 
+    if (gFormUpdateHud)
+        gFormUpdateHud(play, 0);
+
     for (int i = 0; i < 3; ++i)
     {
         ptr = &gSave.info.equips.buttonItems[i + 1];
@@ -217,6 +233,10 @@ void Interface_UpdateButtonsPart2Wrapper(PlayState* play)
 
         switch (itemId)
         {
+        case ITEM_OOT_FORM_DEKU:
+        case ITEM_OOT_FORM_GORON:
+        case ITEM_OOT_FORM_ZORA:
+        case ITEM_OOT_FORM_FIERCE_DEITY:
         case ITEM_OOT_MASK_BLAST:
         case ITEM_OOT_MASK_KAMARO:
         case ITEM_OOT_MASK_STONE:
@@ -231,7 +251,12 @@ void Interface_UpdateButtonsPart2Wrapper(PlayState* play)
     {
         ptr = &gSave.info.equips.buttonItems[i + 1];
         *ptr = buttons[i];
+        if (gSave.age == AGE_ADULT && OotFormMaskAgeRequirement(*ptr) == AGE_CHILD)
+            gSaveContext.buttonStatus[i + 1] = BTN_DISABLED;
     }
+
+    if (gFormUpdateHud)
+        gFormUpdateHud(play, 1);
 
     /* Fix for wrong tempB restores */
     if (EV_OOT_IS_SWORDLESS() && gSave.info.equips.buttonItems[0] == 0)
