@@ -39,7 +39,7 @@
   events:
     BOTW_MQ_CENTER_GATES_LOWERED: "song_event(0x10)"
     BOTW_MQ_DRAIN_WATER: "has_ranged_weapon || has_explosives_or_hammer || can_use_sticks || can_use_sword"
-    BOTW_MQ_EYE_GATE: "has_explosives_or_hammer && can_hit_triggers_distance"
+    BOTW_MQ_EYE_GATE: "has_explosives_or_hammer && can_hit_eye_switch"
   locations:
     "MQ Bottom of the Well Pot Lobby Alcove": "event(BOTW_MQ_EYE_GATE)"
     "MQ Bottom of the Well Heart Main Room 1": "has_explosives"

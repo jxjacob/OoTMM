@@ -226,7 +226,7 @@
   events:
     SPIRIT_LIGHT_STATUE: "has_mirror_shield && has_explosives"
   locations:
-    "Spirit Temple Adult Boss Key Chest": "song_event(0x0f) && ((can_hookshot && can_hit_triggers_distance) || climb_anywhere || hookshot_anywhere)"
+    "Spirit Temple Adult Boss Key Chest": "song_event(0x0f) && ((can_hookshot && can_hit_eye_switch) || climb_anywhere || hookshot_anywhere)"
     "Spirit Temple Adult Topmost Sun on Wall": "can_reflect_light"
     "Spirit Temple Flying Pot Topmost 1": "soul_flying_pot"
     "Spirit Temple Flying Pot Topmost 2": "soul_flying_pot"

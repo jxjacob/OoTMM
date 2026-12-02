@@ -1,4 +1,5 @@
 #include <combo.h>
+#include <combo/enemy.h>
 #include <combo/audio.h>
 #include <combo/checks.h>
 #include <combo/config.h>
@@ -500,6 +501,13 @@ static void Play_AfterInit(PlayState* play)
     /* Signs */
     ComboPlay_SpawnExtraSigns(play);
 
+    if (play->sceneId == SCE_OOT_KOKIRI_FOREST && Config_Flag(CFG_OOT_DEKU_FLOWERS))
+    {
+        Actor* flower = Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_DEKU_FLOWER, 370.f, 3.f, -180.f, 0, 0, 0, 0);
+        if (flower)
+            flower->room = -1;
+    }
+
     /* Adult kakariko gate */
     if (Config_Flag(CFG_OOT_ADULT_KAKARIKO_GATE) && play->sceneId == SCE_OOT_KAKARIKO_VILLAGE && gSave.age == AGE_ADULT)
     {
@@ -566,6 +574,9 @@ static void Play_ApplyClock(void)
 void hookPlay_Init(PlayState* play)
 {
     gPlay = play;
+    comboEnemyOverlayReset();
+    comboEnemyCollisionReset();
+    comboEnemyEncounterReset();
 
     /* Init */
     gIsEntranceOverride = 0;
@@ -617,6 +628,13 @@ void Play_MainWrapper(PlayState* play)
         Multi_Disconnect();
 
     Play_Main(play);
+    if (play->state.running &&
+        play->gameOverCtx.state == GAMEOVER_INACTIVE &&
+        play->transitionTrigger == TRANS_TRIGGER_OFF &&
+        play->transitionMode == 0)
+    {
+        comboEnemyEncounterPostFrame(play);
+    }
     Message_UpdateBlocking(play);
     Dpad_Draw(play);
     Audio_DisplayMusicName(play);

@@ -1,0 +1,126 @@
+#include <combo/oot/form_combat.h>
+
+void (*gFormAttackDistortion)(Camera*);
+void (*gFormGetItemCamera)(Camera*, f32*);
+void (*gFormUpdateBodyBurn)(PlayState*, Player*);
+
+s32 OotForm_FloorDamageType(s32 floorType, Player* player, PlayState* play)
+{
+    s32 type = floorType - FLOOR_TYPE_2;
+    u32 (*isWallDamage)(CollisionContext*, CollisionPoly*, s32) = (void*)0x800347c8;
+
+    if (type < 0 || type > FLOOR_TYPE_3 - FLOOR_TYPE_2)
+        return -1;
+    if (player == GET_PLAYER(play) && OotPlayerForm() == ITEM_OOT_FORM_GORON &&
+        player->actor.depthInWater <= 0.f &&
+        !isWallDamage(&play->colCtx, player->actor.floorPoly, player->actor.floorBgId))
+        return -1;
+    return type;
+}
+
+static void formBodyBurn(PlayState* play, Player* player)
+{
+    u8 form = player->actor.id == ACTOR_PLAYER ? OotPlayerForm() : ITEM_NONE;
+    if ((form == ITEM_OOT_FORM_DEKU || form == ITEM_OOT_FORM_ZORA) && gFormUpdateBodyBurn)
+        gFormUpdateBodyBurn(play, player);
+    else
+        ((void (*)(PlayState*, Player*))OverlayAddr(0x80846d90))(play, player);
+}
+PATCH_CALL(0x80847200, formBodyBurn);
+int (*gFormDrawHud)(PlayState*);
+void (*gFormUpdateHud)(PlayState*, int);
+void* gFormHudALabel;
+Camera* gOotFormAimCamera;
+Camera* gOotMovementCamera;
+s16 (*gOotTravelAngle)(Camera*, s16, s16, s16);
+const s16* gOotMovementCameraData;
+s16 gOotMovementCameraMode;
+s16 gOotMovementCameraSetting;
+
+f32 OotForm_MovementCameraSpeed(Camera* camera, Vec3f* position, f32 limit)
+{
+    f32 speed = Math_Vec3f_DistXYZ(position, &camera->focalActorPosRot.pos);
+    camera->xzSpeed = MIN(speed, limit);
+    return limit > 0.f ? MIN(speed / limit, 1.8f) : 0.f;
+}
+Vec3f (*gOotMovementEye)(Vec3f*, VecSphGeo*, VecSphGeo*);
+
+FormCombatActor* OotForm_CombatActor(PlayState* play)
+{
+    Actor* actor = play->actorCtx.actors[ACTORCAT_ITEMACTION].first;
+    while (actor && actor->id != ACTOR_OOT_FORM_STRIKE)
+        actor = actor->next;
+    return (FormCombatActor*)actor;
+}
+
+u8 OotForm_CombatAction(PlayState* play)
+{
+    FormCombatActor* combat = OotForm_CombatActor(play);
+    return combat && combat->actor.update ? combat->action : FORM_ACTION_IDLE;
+}
+
+FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player)
+{
+    FormCombatActor* combat = OotForm_CombatActor(play);
+    if (!combat && OotPlayerForm() != ITEM_NONE)
+        combat = (FormCombatActor*)Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_FORM_STRIKE,
+            player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z, 0, 0, 0, 0);
+    return combat && combat->actor.update ? combat : NULL;
+}
+
+void OotForm_UpdateCombat(PlayState* play, Player* player, Input* input)
+{
+    FormCombatActor* combat;
+    gOotFormAimCamera = NULL;
+    if (OotPlayerForm() == ITEM_NONE)
+        return;
+    combat = input ? OotForm_PrepareCombat(play, player) : OotForm_CombatActor(play);
+    if (combat && combat->actor.update && combat->input)
+        combat->input(&combat->actor, play, player, input);
+}
+
+static int formRangedStrafe(Player* player)
+{
+    if (OotPlayerForm() == ITEM_OOT_FORM_DEKU && OotForm_CombatAction(gPlay) == FORM_ACTION_BUBBLE)
+        return 1;
+    return ((s32 (*)(Player*))0x800216f8)(player);
+}
+PATCH_CALL(0x80831580, formRangedStrafe);
+
+static Vec3s formUpdateActiveCamera(Camera* camera)
+{
+    Vec3s direction = ((Vec3s (*)(Camera*))0x8004860c)(camera);
+    if (gFormAttackDistortion)
+        gFormAttackDistortion(camera);
+    return direction;
+}
+PATCH_CALL(0x8009bfb0, formUpdateActiveCamera);
+
+static s32 formCameraMode(Camera* camera, s16 mode)
+{
+    if (OotPlayerForm() != ITEM_NONE)
+    {
+        FormCombatActor* combat = OotForm_CombatActor(gPlay);
+        if (combat && combat->actor.update && combat->cameraMode)
+            mode = combat->cameraMode(combat, camera, mode);
+    }
+    return ((s32 (*)(Camera*, s16))0x80049330)(camera, mode);
+}
+PATCH_CALL(0x80846ab4, formCameraMode);
+
+static void formSetDoAction(PlayState* play, u16 action)
+{
+    if ((action == DO_ACTION_NONE || action == DO_ACTION_ATTACK) &&
+        OotPlayerForm() == ITEM_OOT_FORM_ZORA) {
+        Player* p = GET_PLAYER(play);
+        FormCombatActor* combat = OotForm_CombatActor(play);
+        if (combat && combat->zoraFinArmed && combat->action == FORM_ACTION_IDLE &&
+            (p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && p->speedXZ == 0.f && !p->focusActor &&
+            !(p->stateFlags1 & (PLAYER_ACTOR_STATE_WATER | PLAYER_STATE1_Z_TARGETING |
+                                PLAYER_STATE1_PARALLEL | PLAYER_STATE1_HOSTILE_LOCK_ON)) &&
+            !(play->state.input[0].cur.button & (Z_TRIG | R_TRIG)))
+            action = DO_ACTION_PUTAWAY;
+    }
+    Interface_SetDoAction(play, action);
+}
+PATCH_CALL(0x80845b10, formSetDoAction);

@@ -1,3 +1,4 @@
+import CRC32 from 'crc-32';
 import type { Settings } from '@ootmm/core';
 import type { LogicResult, LogicResultWorld } from '@ootmm/logic';
 import type { GameAddresses } from '../addresses';
@@ -5,14 +6,16 @@ import type { DecompressedRoms } from '../decompress';
 import type { PatchGroup } from './group';
 
 import { GAMES } from '@ootmm/data';
-import { Monitor } from '@ootmm/core';
+import { Monitor, enemyMemoryBuildBounds } from '@ootmm/core';
 import { isEntranceShuffle } from '@ootmm/logic';
 import { CONFIG } from '../config';
 import { Patcher } from './patcher';
 import { Patchfile } from './patchfile';
 import { patchRandomizer } from '../randomizer';
-import { bufReadU32BE, bufWriteU32BE } from '../util/buffer';
+import { patchEnemies } from '../randomizer/enemies';
+import { bufReadU16BE, bufReadU32BE, bufWriteU32BE } from '../util/buffer';
 import { FileResolver } from '../file-resolver';
+import { archiveEnemyPort } from '../enemies/overlay';
 
 export type BuildPatchfileIn = {
   patch: Patchfile;
@@ -21,6 +24,7 @@ export type BuildPatchfileIn = {
   addresses: GameAddresses;
   logic: LogicResult;
   settings: Settings;
+  mmModelReserve?: number;
 };
 
 function asmPatchGroups(world: LogicResultWorld, settings: Settings) {
@@ -129,17 +133,21 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
       }
       /* Pack the payload */
       const payload = await fileResolver.fetch(`${game}_payload.bin`);
-      if (payload.length > (game === 'mm' ? 0x60000 : 0x80000)) {
+      if (payload.length > 0x80000) {
         throw new Error(`Payload too large ${game}`);
       }
       const payloadVrom = game === 'oot' ? 0xf0000000 : 0xf0100000;
-      const payloadVram = game === 'oot' ? 0x80400000 : 0x80720000; /* TODO: Codegen this */
+      const payloadVram = game === 'oot' ? 0x80400000 : 0x80700000; /* TODO: Codegen this */
       const payloadVramEnd = payloadVram + payload.length;
       p.addNewFile({ name: `${game}/payload`, vrom: payloadVrom, vram: { [game]: [payloadVram, payloadVramEnd] }, data: payload, compressed: false });
+
+      const itemNames = await fileResolver.fetch(`${game}_item_names.bin`);
+      p.addNewFile({ name: `${game}/item_names`, vrom: payloadVrom + 0x80000, data: itemNames, compressed: false });
 
       /* Handle extra overlays */
       const allOverlays = await fileResolver.glob(/ovl\/(oot|mm)\/.+\.zovlx$/);
       const overlays = allOverlays.filter((f) => f.startsWith(`ovl/${game}`));
+      const actorSlots = new Map<number, string>();
       for (const ov of overlays) {
         /* Resolve and inject the new overlay */
         const raw = await fileResolver.fetch(ov);
@@ -148,18 +156,60 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
         const data = raw.subarray(64);
         const vramStart = bufReadU32BE(headerSize, 0x00);
         const vramEnd = bufReadU32BE(headerSize, 0x04);
-        p.addNewFile({ name: ov, vram: { [game]: [vramStart, vramEnd] }, vrom: ovlAddr, data, compressed: true });
-        const vromStart = ovlAddr;
-        const vromEnd = ovlAddr + data.length;
-        ovlAddr = vromEnd;
-
         const type = bufReadU32BE(header, 0x00);
+        const bound = enemyMemoryBuildBounds[ov];
+        if (bound) {
+          const profile = bufReadU32BE(header, 0x08) - vramStart;
+          if (vramEnd <= vramStart || vramEnd - vramStart > bound.memory || data.length > bound.memory ||
+            profile < 0 || profile % 4 || profile + 32 > data.length || bufReadU32BE(data, profile + 12) > bound.instance)
+            throw Error(`Enemy memory facts need refreshing after overlay growth: ${ov}`);
+        }
+        let vromStart: number;
+        if (type === 0x04 || type === 0x05) {
+          vromStart = archiveEnemyPort(p, game, bufReadU32BE(header, 0x04), data);
+          const installed = p.newFiles.find(file => file.vrom === vromStart)!;
+          installed.name = ov;
+          installed.vram = { [game]: [vramStart, vramEnd] };
+        } else {
+          vromStart = ovlAddr;
+          p.addNewFile({ name: ov, vram: { [game]: [vramStart, vramEnd] }, vrom: vromStart, data, compressed: true });
+          ovlAddr += data.length;
+        }
+        const vromEnd = vromStart + data.length;
+        if (type === 0x05) {
+          const profile = bufReadU32BE(header, 8) - vramStart;
+          if (!ov.endsWith('_ovl_Enemy_Soul_Preview.zovlx') || profile < 0 || profile + 32 > data.length ||
+            bufReadU16BE(data, profile) !== 0x3ff) throw Error('Invalid soul preview module');
+          p.meta.enemySoulPreviewModules ??= {};
+          p.meta.enemySoulPreviewModules[game] = [vromStart, data.length, vramStart, vramEnd - vramStart, profile, 0, CRC32.buf(data) >>> 0];
+        }
+        const nativePort = /\/[^/]+_ovl_Native_Enemy_(oot|mm)_[a-z0-9_]+\.zovlx$/.exec(ov);
+        if (type === 0x04 || nativePort) {
+          const sourceId = bufReadU32BE(header, 0x04), profile = bufReadU32BE(header, 0x08) - vramStart;
+          if (type !== 0x04 || !nativePort || nativePort[1] === game || sourceId >= 0x400 ||
+            profile % 4 || profile < 0 || profile + 32 > data.length || data.length % 16 ||
+            bufReadU16BE(data, profile) !== 0xc00 + sourceId)
+            throw new Error('Invalid receiving-native enemy overlay metadata: ' + ov);
+        }
 
         /* TODO: Refactor this mess */
         if (type === 0x01) {
           /* Actor */
           const actorId = bufReadU32BE(header, 0x04);
           const vramInit = bufReadU32BE(header, 0x08);
+          const previous = actorSlots.get(actorId);
+          if (previous) throw new Error('Duplicate actor overlay slot: ' + previous + ' and ' + ov);
+          actorSlots.set(actorId, ov);
+          const gomessBat = ov.endsWith('_ovl_Enemy_GomessBat.zovlx');
+          const composerPoe = ov.endsWith('_ovl_Enemy_Poe_Composer.zovlx');
+          const profileOffset = vramInit - vramStart;
+          if (gomessBat && (profileOffset < 0 || profileOffset + 32 > data.length ||
+            bufReadU16BE(data, profileOffset) !== actorId))
+            throw new Error('Invalid Gomess bat actor profile: ' + ov);
+          if (composerPoe && (game !== 'oot' || actorId !== 6 || profileOffset < 0 ||
+            profileOffset + 32 > data.length || bufReadU16BE(data, profileOffset) !== actorId ||
+            data[profileOffset + 2] !== 5 || bufReadU16BE(data, profileOffset + 8) !== 0x6e))
+            throw new Error('Invalid composer Poe actor profile: ' + ov);
 
           const patch = new Uint8Array(4 * 6);
           bufWriteU32BE(patch, 0x00, vromStart);
@@ -172,6 +222,8 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
           /* Delete the old overlay if possible */
           const oldHeader = rom.subarray(gc.actorsOvlAddr + actorId * 0x20, gc.actorsOvlAddr + actorId * 0x20 + 0x20);
           const oldVramStart = bufReadU32BE(oldHeader, 0x08);
+          if ((gomessBat || composerPoe || ov.endsWith('_ovl_Enemy_Poe_Encounter.zovlx') || ov.startsWith('ovl/mm/mm_ovl_Standalone_')) && (oldVramStart || bufReadU32BE(oldHeader, 0x14)))
+            throw new Error('Standalone enemy overlay requires an unused actor slot: ' + ov);
           if (oldVramStart !== 0) {
             const oldFile = args.addresses[game].fileFromRAM(oldVramStart);
             p.removedFiles.push(oldFile.name);
@@ -255,9 +307,33 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
         addrs.push(addr);
         p.symbols[game].set(name, addrs);
       }
+      const drawHook = p.symbols[game].get('ENEMY_DEBRIS_DRAW_ACTOR_V2');
+      if (!drawHook || drawHook.length !== 1) {
+        throw new Error(`Missing/ambiguous debris draw hook (${game}); rebuild the payload`);
+      }
+      const [draw, start, end] = game === 'oot'
+        ? [0x80024280, 0x80024784, 0x80024cc4]
+        : [0x800b9a04, 0x800b9ef4, 0x800ba660];
+      const oldJal = (0x0c000000 | ((draw >>> 2) & 0x03ffffff)) >>> 0;
+      const newJal = (0x0c000000 | ((drawHook[0] >>> 2) & 0x03ffffff)) >>> 0;
+      const sites = [];
+      for (let addr = start; addr < end; addr += 4) {
+        const file = args.addresses[game].fileFromRAM(addr);
+        if ((bufReadU32BE(rom, file.addr) >>> 0) === oldJal) sites.push(file);
+      }
+      if (sites.length !== 2) {
+        throw new Error(`Expected 2 native Actor_Draw calls in ${game}, got ${sites.length}`);
+      }
+      for (const site of sites) {
+        const instr = new Uint8Array(4);
+        bufWriteU32BE(instr, 0, newJal);
+        p.addPatch(site.name, site.offset, instr);
+        patchedFiles.add(site.name);
+      }
     }
 
     patchRandomizer(world, args.logic, args.settings, p);
+    patchEnemies(args.logic.worlds[world].enemyPlan, args.roms, args.addresses, p, args.settings, args.monitor, args.mmModelReserve);
     patches.push(p);
   }
 
