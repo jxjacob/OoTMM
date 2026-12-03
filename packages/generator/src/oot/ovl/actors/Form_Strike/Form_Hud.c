@@ -115,9 +115,6 @@ void Form_UpdateHud(PlayState* play, int after)
         u8 item = gSave.info.equips.buttonItems[i];
         if (OotForm_ItemBlocked(item))
             gSaveContext.buttonStatus[i] = BTN_DISABLED;
-        else if (form == ITEM_OOT_FORM_ZORA && (p->stateFlags1 & PLAYER_ACTOR_STATE_WATER) &&
-                 !hud->restrictions.ocarina && (item == ITEM_OOT_OCARINA_FAIRY || item == ITEM_OOT_OCARINA_TIME))
-            gSaveContext.buttonStatus[i] = BTN_ENABLED;
     }
     int inWater = (p->stateFlags1 & PLAYER_ACTOR_STATE_WATER) != 0;
     if (form != ITEM_NONE && !hud->restrictions.buttonB && !hud->unk_1fa &&

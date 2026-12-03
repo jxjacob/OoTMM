@@ -101,11 +101,13 @@ static int canUseDpadItem(PlayState* play, s16 itemId, int flags)
     if(link->stateFlags3 & (1 << 22) || link->stateFlags1 & (1 << 5))
         return 0;
 #endif
-
-    /* Underwater - disable everything except zora mask */
     if (link->stateFlags1 & PLAYER_ACTOR_STATE_WATER)
     {
-#if defined(GAME_MM)
+#if defined(GAME_OOT)
+        if (itemId != ITEM_OOT_FORM_ZORA &&
+            !(OotPlayerForm() == ITEM_OOT_FORM_ZORA &&
+              (itemId == ITEM_OOT_OCARINA_FAIRY || itemId == ITEM_OOT_OCARINA_TIME)))
+#elif defined(GAME_MM)
         if (itemId != ITEM_MM_MASK_ZORA && !(gSave.playerForm == MM_PLAYER_FORM_ZORA && (itemId == ITEM_MM_OCARINA_FAIRY || itemId == ITEM_MM_OCARINA_OF_TIME)))
 #endif
             return 0;

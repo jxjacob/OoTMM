@@ -143,7 +143,17 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
 
 int OotForm_ItemBlocked(u8 item)
 {
-    if (OotPlayerForm() == ITEM_NONE)
+    u8 form = OotPlayerForm();
+    if (form == ITEM_NONE)
+        return 0;
+    if (item == ITEM_OOT_FORM_ZORA ||
+        (form == ITEM_OOT_FORM_ZORA &&
+         (item == ITEM_OOT_OCARINA_FAIRY || item == ITEM_OOT_OCARINA_TIME)))
+        return 0;
+    if (form == ITEM_OOT_FORM_FIERCE_DEITY &&
+        ((item >= ITEM_OOT_KEATON_MASK && item <= ITEM_OOT_MASK_OF_TRUTH) ||
+         (item >= ITEM_OOT_MASK_BLAST && item <= ITEM_OOT_MASK_KAMARO) ||
+         (item >= ITEM_OOT_FORM_DEKU && item <= ITEM_OOT_FORM_FIERCE_DEITY)))
         return 0;
     return (item >= ITEM_OOT_TUNIC_KOKIRI && item <= ITEM_OOT_BOOTS_HOVER) ||
         (sFormControls.blockedItems[item >> 3] & (1 << (item & 7)));
@@ -414,8 +424,7 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
             sRecovery = 0;
         return;
     }
-    if ((item == ITEM_NONE || item == ITEM_OOT_FORM_ZORA) &&
-        (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER)) {
+    if (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) {
         static const u16 kZoraMaskButtons[] = { L_CBUTTONS, D_CBUTTONS, R_CBUTTONS };
         for (int i = 0; i < 3; ++i) {
             if ((input->press.button & kZoraMaskButtons[i]) &&

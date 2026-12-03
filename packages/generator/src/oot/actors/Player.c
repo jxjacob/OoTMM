@@ -97,9 +97,22 @@ void Player_UseItem(PlayState* play, Player* link, s16 itemId)
         Player_UseBoots(play, link, 3);
         break;
     default:
+    {
         Player_UseItemImpl = OverlayAddr(0x80834000);
+        int waterOcarina = link == GET_PLAYER(play) && OotPlayerForm() == ITEM_OOT_FORM_ZORA &&
+            (link->stateFlags1 & PLAYER_ACTOR_STATE_WATER) &&
+            (itemId == ITEM_OOT_OCARINA_FAIRY || itemId == ITEM_OOT_OCARINA_TIME);
+        if (waterOcarina) {
+            if (!gOotFormZoraSink || !(link->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+                play->interfaceCtx.restrictions.ocarina)
+                return;
+            link->stateFlags1 &= ~PLAYER_ACTOR_STATE_WATER;
+        }
         Player_UseItemImpl(play, link, itemId);
+        if (waterOcarina)
+            link->stateFlags1 |= PLAYER_ACTOR_STATE_WATER;
         break;
+    }
     }
 
     if (prevMask != link->mask)

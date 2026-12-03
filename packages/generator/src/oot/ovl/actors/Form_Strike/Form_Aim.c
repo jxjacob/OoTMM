@@ -242,11 +242,13 @@ void Form_AimLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList
         PlayState* play = gPlay;
         Camera* camera = GET_ACTIVE_CAM(play);
         dekuFirstPerson = 0;
-        if (combat->aiming && combat->bubbleAimMode == FORM_BUBBLE_AIM_FREE && camera == gOotFormAimCamera &&
-            OotPlayerForm() == ITEM_OOT_FORM_DEKU && camera->mode == FORM_CAM_DEKU_AIM && camera->focalActor == &player->actor)
+        if (combat->action == FORM_ACTION_BUBBLE && combat->aiming &&
+            combat->bubbleAimMode == FORM_BUBBLE_AIM_FREE && OotPlayerForm() == ITEM_OOT_FORM_DEKU &&
+            play->activeCamId == CAM_ID_MAIN && camera && camera->mode == FORM_CAM_DEKU_AIM &&
+            camera->focalActor == &player->actor)
         {
-            /* MM uses the actor's projected depth, not the focus point. */
-            dekuFirstPerson = player->actor.projectedPos.z < -4.f;
+            dekuFirstPerson = player->actor.projectedPos.z < -4.f ||
+                Math_Vec3f_DistXYZ(&camera->eye, &player->actor.focus.pos) <= 60.f;
         }
     }
     if (dekuFirstPerson && limb != PLAYER_LIMB_L_FOREARM && limb != PLAYER_LIMB_L_HAND &&

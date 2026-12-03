@@ -995,6 +995,12 @@ static void beginPunch(FormStrike* this, Player* p, int zora, unsigned stage)
     this->queuedPunch = this->recovering = 0;
 }
 
+static int goronPunchBreakableWall(Actor* actor)
+{
+    return actor && (actor->id == ACTOR_BG_BOMBWALL ||
+        (actor->id == ACTOR_BG_BREAKWALL && (((u16)actor->params >> 13) & 3) != 3));
+}
+
 static int goronPunchRecoil(FormStrike* this, PlayState* play, Player* p)
 {
     if (this->base.action < FORM_ACTION_PUNCH_LEFT || this->base.action > FORM_ACTION_FINISHER ||
@@ -1003,7 +1009,13 @@ static int goronPunchRecoil(FormStrike* this, PlayState* play, Player* p)
     const PunchAnimation* sequence = &kPunches[0][this->combo];
     if (this->punchHitFrame < sequence->firstHit || this->punchHitFrame > sequence->lastHit)
         return 0;
-    int bounced = (this->blade[0].base.atFlags | this->blade[1].base.atFlags) & AT_BOUNCED;
+    int bounced = 0;
+    for (int i = 0; i < 2; ++i) {
+        Collider* blade = &this->blade[i].base;
+        if ((blade->atFlags & AT_BOUNCED) &&
+            !((blade->atFlags & AT_HIT) && goronPunchBreakableWall(blade->at)))
+            bounced = 1;
+    }
     if (!bounced) {
         Vec3f from, diff, pos;
         Vec3f* tip = &this->sweep[0].tip;
@@ -1021,6 +1033,15 @@ static int goronPunchRecoil(FormStrike* this, PlayState* play, Player* p)
         int floorType = SurfaceType_GetFloorType(&play->colCtx, poly, bgId);
         if (floorType == 6 || floorType == 8)
             return 0;
+        DynaPolyActor* wallActor = bgId != BG_ACTOR_MAX ? DynaPoly_GetActor(&play->colCtx, bgId) : NULL;
+        int wallHit = 0;
+        for (int i = 0; wallActor && i < 2; ++i) {
+            if ((this->blade[i].base.atFlags & AT_HIT) && this->blade[i].base.at == &wallActor->actor)
+                wallHit = 1;
+        }
+        if (!wallHit && wallActor && goronPunchBreakableWall(&wallActor->actor) &&
+            this->punchHitFrame < sequence->lastHit)
+            return 0;
         if (!play->actorCtx.freezeFlashTimer)
             play->actorCtx.freezeFlashTimer = 1;
         Rumble_Request(0.f, 255, 20, 150);
@@ -1032,12 +1053,8 @@ static int goronPunchRecoil(FormStrike* this, PlayState* play, Player* p)
         Matrix_MtxFToYXZRotS(&wall, &rotation, 1);
         Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_GORON_IMPACT,
             pos.x, pos.y, pos.z, rotation.x, rotation.y, rotation.z, 500);
-        if (bgId != BG_ACTOR_MAX) {
-            DynaPolyActor* wall = DynaPoly_GetActor(&play->colCtx, bgId);
-            for (int i = 0; wall && i < 2; ++i)
-                if ((this->blade[i].base.atFlags & AT_HIT) && this->blade[i].base.at == &wall->actor)
-                    return 0;
-        }
+        if (wallHit)
+            return 0;
     }
     this->base.action = FORM_ACTION_PUNCH_RECOIL;
     this->timer = bounced ? 1 : 2;
@@ -2076,9 +2093,13 @@ static void afterPlayerUpdate(FormCombatActor* combat, PlayState* play, Player* 
         !(p->stateFlags1 & PLAYER_STATE1_DEAD) && !p->isBurning &&
         (p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && p->actor.floorPoly)
     {
-        s32 floorType = SurfaceType_GetFloorType(&play->colCtx, p->actor.floorPoly, p->actor.floorBgId);
-        if (floorType == FLOOR_TYPE_2 || floorType == FLOOR_TYPE_3 ||
-            SurfaceType_GetMaterial(&play->colCtx, p->actor.floorPoly, p->actor.floorBgId) == 7)
+        u32 (*isWallDamage)(CollisionContext*, CollisionPoly*, s32) = (void*)0x800347c8;
+        CollisionPoly* poly = p->actor.floorPoly;
+        s32 bgId = p->actor.floorBgId;
+        s32 floorType = SurfaceType_GetFloorType(&play->colCtx, poly, bgId);
+        if ((floorType == FLOOR_TYPE_2 || floorType == FLOOR_TYPE_3) &&
+            SurfaceType_GetMaterial(&play->colCtx, poly, bgId) == 7 &&
+            !isWallDamage(&play->colCtx, poly, bgId))
         {
             memset(p->flameTimers, 40, sizeof(p->flameTimers));
             p->isBurning = 1;
