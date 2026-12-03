@@ -1,4 +1,5 @@
 #include <combo/oot/form.h>
+#include <combo/oot_gameplay_memory.h>
 #include <combo/dma.h>
 #include <combo/oot/form_combat.h>
 #include <combo/custom_animations.h>
@@ -25,12 +26,16 @@ static const FormModel kModels[] = {
 
 typedef const ComboImportedPlayerAnimationHeader* FormAnim;
 
-static ALIGNED(16) ComboImportedPlayerAnimationHeader sInteractionHeaders[15];
-
-static ALIGNED(16) struct {
-    s16 boots[2][18];
+typedef struct {
+    ALIGNED(16) ComboImportedPlayerAnimationHeader interactions[15];
+    ALIGNED(16) s16 boots[2][18];
     u8 blockedItems[32];
-} sFormControls;
+    ALIGNED(16) u8 ageProperties[0xd4];
+    ALIGNED(16) Vec3s pose[23];
+} FormSharedState;
+
+_Static_assert(sizeof(FormSharedState) == OOT_FORM_SHARED_BYTES, "Form shared memory");
+#define FORM_STATE ((FormSharedState*)(OOT_GAMEPLAY_CUSTOM_BASE - OOT_FORM_SHARED_BYTES))
 
 static u8 sTarget;
 static u8 sTransformFrame;
@@ -51,10 +56,8 @@ static const ComboImportedPlayerAnimationHeader* sAnimation;
 static FormInstrumentState sInstrument;
 static FormCombatActor* sDrawCombat;
 static void (*sDrawAppendage)(PlayState*, int, Player*, FormAnim, const FormInstrumentState*);
-static ALIGNED(16) Vec3s sPose[23];
 static void* sNativeAgeProperties;
 s32 SurfaceType_GetMaterial(CollisionContext*, CollisionPoly*, s32);
-static ALIGNED(8) u8 sFormAgeProperties[0xd4];
 static const Gfx kFormCull[] = {
     gsSPSetGeometryMode(G_CULL_BACK), gsSPEndDisplayList(),
     gsSPEndDisplayList(), gsSPEndDisplayList(),
@@ -76,7 +79,7 @@ u8 OotPlayerForm(void)
 static int formAllowed(PlayState* play, u8 item)
 {
     unsigned index = item - ITEM_OOT_FORM_DEKU;
-    if (index >= ARRAY_COUNT(kModels) || !Config_Flag(kModels[index].config))
+    if (!gOotFormBank || index >= ARRAY_COUNT(kModels) || !Config_Flag(kModels[index].config))
         return 0;
     if (gSave.age == AGE_ADULT && OotFormMaskAgeRequirement(item) == AGE_CHILD)
         return 0;
@@ -84,6 +87,8 @@ static int formAllowed(PlayState* play, u8 item)
         (play->sceneId >= SCE_OOT_LAIR_GOHMA && play->sceneId <= SCE_OOT_LAIR_GANONDORF) ||
         play->sceneId == SCE_OOT_GANON_BATTLE_ARENA;
 }
+
+void Actor_Destroy(Actor*, PlayState*);
 
 void OotForm_SetNow(PlayState* play, Player* player, u8 item)
 {
@@ -96,8 +101,13 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
         gOotMovementEye = NULL;
         gOotTravelAngle = NULL;
     }
-    gCustomSave.playerForm = item == ITEM_NONE ? 0 : item - ITEM_OOT_FORM_DEKU + 1;
+    FormCombatActor* outgoing = OotForm_CombatActor(play);
     OotForm_UpdateCombat(play, player, NULL);
+    if (outgoing && outgoing->actor.params != item) {
+        Actor_Kill(&outgoing->actor);
+        Actor_Destroy(&outgoing->actor, play);
+    }
+    gCustomSave.playerForm = item == ITEM_NONE ? 0 : item - ITEM_OOT_FORM_DEKU + 1;
     player->mask = 0;
     gOotFormRemainingHops = 5;
     gOotFormWaterHopActive = 0;
@@ -129,14 +139,14 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
     if (item != ITEM_NONE)
     {
         u32 offset = (item - ITEM_OOT_FORM_DEKU) * 0x180;
-        memcpy(sFormAgeProperties, player->ageProperties, sizeof(sFormAgeProperties));
-        comboDmaLoadFilePartial(sFormAgeProperties, CUSTOM_FORM_INTERACTIONS_VROM, offset, 0x92);
-        comboDmaLoadFilePartial(sInteractionHeaders, CUSTOM_FORM_INTERACTIONS_VROM, offset + 0x98, sizeof(sInteractionHeaders));
-        comboDmaLoadFilePartial(&sFormControls, CUSTOM_FORM_INTERACTIONS_VROM, offset + 0x110, sizeof(sFormControls));
-        *(FormAnim*)(sFormAgeProperties + 0x98) = &sInteractionHeaders[0];
+        memcpy(FORM_STATE->ageProperties, player->ageProperties, sizeof(FORM_STATE->ageProperties));
+        comboDmaLoadFilePartial(FORM_STATE->ageProperties, CUSTOM_FORM_INTERACTIONS_VROM, offset, 0x92);
+        comboDmaLoadFilePartial(FORM_STATE->interactions, CUSTOM_FORM_INTERACTIONS_VROM, offset + 0x98, sizeof(FORM_STATE->interactions));
+        comboDmaLoadFilePartial(FORM_STATE->boots, CUSTOM_FORM_INTERACTIONS_VROM, offset + 0x110, sizeof(FORM_STATE->boots) + sizeof(FORM_STATE->blockedItems));
+        *(FormAnim*)(FORM_STATE->ageProperties + 0x98) = &FORM_STATE->interactions[0];
         for (unsigned i = 0; i < 12; i++)
-            ((FormAnim*)(sFormAgeProperties + 0xa4))[i] = &sInteractionHeaders[i + 1];
-        player->ageProperties = sFormAgeProperties;
+            ((FormAnim*)(FORM_STATE->ageProperties + 0xa4))[i] = &FORM_STATE->interactions[i + 1];
+        player->ageProperties = FORM_STATE->ageProperties;
     }
     if (item == ITEM_OOT_FORM_ZORA)
         OotForm_PrepareCombat(play, player);
@@ -157,7 +167,7 @@ int OotForm_ItemBlocked(u8 item)
          (item >= ITEM_OOT_FORM_DEKU && item <= ITEM_OOT_FORM_FIERCE_DEITY)))
         return 0;
     return (item >= ITEM_OOT_TUNIC_KOKIRI && item <= ITEM_OOT_BOOTS_HOVER) ||
-        (sFormControls.blockedItems[item >> 3] & (1 << (item & 7)));
+        (FORM_STATE->blockedItems[item >> 3] & (1 << (item & 7)));
 }
 
 static FormAnim formIdle(Player* player)
@@ -207,7 +217,7 @@ static void formOpenDoor(PlayState* play, Player* player, FormAnim native)
 {
     u8 form = OotPlayerForm();
     if (form != ITEM_NONE)
-        native = &sInteractionHeaders[13 + (player->doorDirection >= 0)];
+        native = &FORM_STATE->interactions[13 + (player->doorDirection >= 0)];
     void (*playOnce)(PlayState*, Player*, FormAnim) = OverlayAddr(0x80831274);
     playOnce(play, player, native);
 }
@@ -493,7 +503,7 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
     OotForm_UpdateCombat(play, player, input);
     FormCombatActor* combat = OotForm_CombatActor(play);
     if (combat && combat->actor.update && combat->applyBoots)
-        combat->applyBoots(play, player, sFormControls.boots);
+        combat->applyBoots(play, player, FORM_STATE->boots);
 }
 
 static void updateFormTranslation(SkelAnime* skel, Vec3f* delta, s16 angle)
@@ -503,7 +513,7 @@ static void updateFormTranslation(SkelAnime* skel, Vec3f* delta, s16 angle)
         *delta = (Vec3f){0};
         return;
     }
-    if (skel->jointTable == sPose && OotPlayerForm() == ITEM_OOT_FORM_GORON)
+    if (skel->jointTable == FORM_STATE->pose && OotPlayerForm() == ITEM_OOT_FORM_GORON)
     {
         delta->x *= 0.74f;
         delta->z *= 0.74f;
@@ -574,7 +584,7 @@ void OotForm_AfterUpdate(PlayState* play, Player* player)
     }
     if (gOotFormCutscenePose && (sTransformFrame || sRecovery))
     {
-        sAnimation = gOotFormCutscenePose(play, sPose, sAnimation ? sPose : player->skelAnime.jointTable);
+        sAnimation = gOotFormCutscenePose(play, FORM_STATE->pose, sAnimation ? FORM_STATE->pose : player->skelAnime.jointTable);
         return;
     }
     if (item >= ITEM_OOT_FORM_DEKU && item <= ITEM_OOT_FORM_FIERCE_DEITY && instrument)
@@ -582,7 +592,7 @@ void OotForm_AfterUpdate(PlayState* play, Player* player)
         FormCombatActor* combat = OotForm_PrepareCombat(play, player);
         if (combat && combat->instrumentPose)
         {
-            sAnimation = combat->instrumentPose(play, item, &sInstrument, sPose);
+            sAnimation = combat->instrumentPose(play, item, &sInstrument, FORM_STATE->pose);
             return;
         }
     }
@@ -591,7 +601,7 @@ void OotForm_AfterUpdate(PlayState* play, Player* player)
         FormCombatActor* combat = OotForm_CombatActor(play);
         if (combat && combat->actor.update && combat->selectPose)
         {
-            FormPoseState state = { sAnimation, &sGoronRoll, &sZoraSwim, &sInstrument.animationFrame, sPose };
+            FormPoseState state = { sAnimation, &sGoronRoll, &sZoraSwim, &sInstrument.animationFrame, FORM_STATE->pose };
             sAnimation = combat->selectPose(combat, play, player, &state);
             return;
         }
@@ -604,7 +614,7 @@ static int formLimb(PlayState* play, int limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
     u8 item = OotPlayerForm();
     if (limb == PLAYER_LIMB_ROOT && item != ITEM_OOT_FORM_FIERCE_DEITY)
     {
-        f32 scale = ((f32*)sFormAgeProperties)[2];
+        f32 scale = ((f32*)FORM_STATE->ageProperties)[2];
         if (!(((Player*)actor)->skelAnime.moveFlags & 4) || (((Player*)actor)->skelAnime.moveFlags & 1))
         {
             pos->x *= scale;
@@ -749,8 +759,8 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
     {
         if (sAnimation && combat->poseUpperBody && !sTransformFrame && !sRecovery &&
             !(player->stateFlags2 & PLAYER_STATE2_USING_OCARINA))
-            memcpy(sPose, joints, PLAYER_LIMB_UPPER * sizeof(Vec3s));
-        combat->drawPose = sAnimation ? sPose : joints;
+            memcpy(FORM_STATE->pose, joints, PLAYER_LIMB_UPPER * sizeof(Vec3s));
+        combat->drawPose = sAnimation ? FORM_STATE->pose : joints;
     }
     sDrawAppendage = combat ? combat->drawAppendage : NULL;
     sDrawCombat = (sTransformFrame || sRecovery) ? NULL : combat;
@@ -759,7 +769,7 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
     OPEN_DISPS(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 6, obj);
     gSPSegment(POLY_XLU_DISP++, 6, obj);
-    unsigned face = ((sAnimation ? sPose : joints)[22].x & 0xff);
+    unsigned face = ((sAnimation ? FORM_STATE->pose : joints)[22].x & 0xff);
     unsigned eye = face & 15;
     unsigned mouth = face >> 4;
     if (!eye)
@@ -791,7 +801,7 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
         sDrawCombat->drawGoronRoll(sDrawCombat, play, player, &sGoronRoll);
     }
     else if (!(sDrawCombat && sDrawCombat->drawGuard && sDrawCombat->drawGuard(sDrawCombat, play, player)))
-        SkelAnime_DrawFlexLod(play, SEGMENTED_TO_VIRTUAL(skel->sh.segment), sAnimation ? sPose : joints,
+        SkelAnime_DrawFlexLod(play, SEGMENTED_TO_VIRTUAL(skel->sh.segment), sAnimation ? FORM_STATE->pose : joints,
                           skel->dListCount, formLimb, formPostLimb, &player->actor, lod);
     gSegments[6] = old;
     OPEN_DISPS(play->state.gfxCtx);
@@ -803,7 +813,7 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
 
 Vec3s* OotForm_HumanPose(Vec3s* original)
 {
-    return (sTransformFrame || sRecovery) && sAnimation && OotPlayerForm() == ITEM_NONE ? sPose : original;
+    return (sTransformFrame || sRecovery) && sAnimation && OotPlayerForm() == ITEM_NONE ? FORM_STATE->pose : original;
 }
 
 int OotForm_ControlsInput(void)

@@ -2,7 +2,7 @@
 #include <combo/config.h>
 #include <combo/custom.h>
 #include <combo/oot/form_combat.h>
-#include "flower_collision.inc"
+#include "flower_collision.h"
 
 u32 SurfaceType_GetLightSetting(CollisionContext*, CollisionPoly*, s32);
 void Gfx_SetupDL_37Opa(GraphicsContext*);

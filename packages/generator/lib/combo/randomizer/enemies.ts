@@ -15,7 +15,7 @@ import {
   enemyCanRespawn, enemyShuffleExcluded, enemyGoldTargetPool, nativeEnemyOnDemandObjects, mmAquaticTarget, tentacleSlot,
   enemyIsElevatedSource, enemyPreservesNativeHeight, enemySpawnsWithGravity,
   mmAquaticSlot, enemyIsCarnivorousLily, ootWaterSurfaceSlot, mmWaterSurfaceSlot, tentacleSlotAt, MM_NATIVE_SCENES, isOotEnemizerNativeExtensionChoice, ootNativeChoiceAllows,
-  OOT_ENEMIZER, ENEMY_SOURCE_ADDITIONS, ootEnemizerLocationKey,
+  OOT_ENEMIZER, ENEMY_SOURCE_ADDITIONS, ootEnemizerLocationKey, ootFormMemory,
   enemyPlanVirtualFloor, enemyPlanEncounterId, spawnEncounter,
   type EnemyDefinition, type EnemyPlan, type Settings, type Monitor, type BigOctoArenaCombatTargetKey, type NativeArenaCombatTargetKey, type NativeMinibossVariantKey, type OotEnemizerReplacement, type OotEnemizerChoice,
 } from '@ootmm/core';
@@ -2827,9 +2827,8 @@ function installOotCombatRoomTimers(plan: EnemyPlan, rom: Uint8Array, addresses:
 export function patchEnemies(plan: EnemyPlan, roms: DecompressedRoms, addresses: GameAddresses, patch: Patchfile, settings: Settings, monitor?: Monitor, mmModelReserve = 0) {
   if (plan.some(row => !row.kind && !row.ootr && !row.placement))
     throw new Error('Enemy plan entry is missing its placement point');
-  const ootForms = settings.games !== 'mm' && (settings.dekuMaskOot !== 'off' || settings.goronMaskOot ||
-    settings.zoraMaskOot || settings.fierceDeityMaskOot);
-  if (ootForms || plan.some(row => row.ootr))
+  const formMemory = ootFormMemory(settings, 2);
+  if (formMemory.bankBytes || plan.some(row => row.ootr))
     installOotEnemyNativeArena(roms.oot.rom, addresses, patch);
   installOotCombatRoomTimers(plan, roms.oot.rom, addresses, patch);
   monitor?.log('Preparing enemy models and effects');
@@ -3249,7 +3248,7 @@ export function patchEnemies(plan: EnemyPlan, roms: DecompressedRoms, addresses:
     }
   }
   const gameplay = (settings.enemyShuffleOot || settings.enemyShuffleOotMinibossOnly) && settings.games !== 'mm' ? verifyOotGameplayMemory(roms.oot.rom, addresses, patch) : undefined;
-  patch.meta.enemyMemoryBudget = { gameplay, mmModelReserve, version: 2, policy: ENEMY_MEMORY_POLICY, mm: memoryReports, ootPolicy: OOT_GAMEPLAY_POLICY, oot: enemyOotSceneMemoryReports(plan, settings) };
+  patch.meta.enemyMemoryBudget = { gameplay, ootForms: formMemory, mmModelReserve, version: 3, policy: ENEMY_MEMORY_POLICY, mm: memoryReports, ootPolicy: OOT_GAMEPLAY_POLICY, oot: enemyOotSceneMemoryReports(plan, settings) };
   installMmEnemyDependencies(roms.mm.rom, plan.flatMap(row => [row, ...(row.splitChildren ?? []).map(target => ({ ...row, target }))]), patch);
   verifyNativeActors();
 }

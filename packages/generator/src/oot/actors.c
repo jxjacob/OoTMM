@@ -4,6 +4,7 @@
 #include <combo/enemy_gold.h>
 #include <combo/enemy.h>
 #include <combo.h>
+#include <combo/oot_gameplay_memory.h>
 #include <combo/dungeon.h>
 #include <combo/souls.h>
 #include <combo/player.h>
@@ -369,7 +370,7 @@ Actor* Actor_SpawnWrapper(ActorContext* actorCtx, PlayState* play, short actorId
     if (!comboEnemyDebrisActorAllowed(actorCtx, actorId, variable))
         return NULL;
 
-    if (actorId < 0 || !canSpawnActor(play, actorId, variable))
+    if (actorId < 0 || !canSpawnActor(play, actorId, variable) || !OotForm_CanSpawn(play, actorId, variable))
         return NULL;
 
     if (actorId == ACTOR_OBJ_ROOMTIMER && comboEnemyOotCombatRoomTimer(play, play->roomCtx.curRoom.num))

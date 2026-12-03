@@ -1,4 +1,7 @@
-#include "Form_CameraSwing.h"
+#ifndef OOT_FORM_COMBAT_CAMERA_SWING_UPDATE_H
+#define OOT_FORM_COMBAT_CAMERA_SWING_UPDATE_H
+
+#include "camera_swing.h"
 
 Vec3f OLib_Vec3fDistNormalize(Vec3f* from, Vec3f* to);
 VecSphGeo OLib_Vec3fToVecGeo(Vec3f* vector);
@@ -49,7 +52,7 @@ static s32 probe(Camera* camera, Vec3f* from, FormCameraCollision* hit, s32 flag
     return hit->bgId + 1;
 }
 
-void Form_CameraProbeEye(Camera* camera, Vec3f* from, Vec3f* to, s32 flags)
+static void Form_CameraProbeEye(Camera* camera, Vec3f* from, Vec3f* to, s32 flags)
 {
     FormCameraCollision hit;
     hit.pos = *to;
@@ -104,7 +107,7 @@ static s16 interpolateAngle(s16 target, s16 start, f32 scale)
     return start + (s16)((s16)(target - start) * scale);
 }
 
-void Form_CameraSwingUpdate(Camera* camera, VecSphGeo* next, VecSphGeo* previous, f32 minDistance,
+static void Form_CameraSwingUpdate(Camera* camera, VecSphGeo* next, VecSphGeo* previous, f32 minDistance,
                             f32 yawRate, FormCameraSwing* swing, s16* flags)
 {
     s32 kind;
@@ -160,7 +163,7 @@ static Actor* sPlatform;
 static Vec3f sPlatformPos;
 static u32 sLastFrame;
 
-s32 Form_RunTravelCamera(Camera* camera, s16 view, s32 (*update)(Camera*, s16))
+static s32 Form_RunTravelCamera(Camera* camera, s16 view, s32 (*update)(Camera*, s16))
 {
     Actor* player = camera->focalActor;
     CollisionPoly* floor = player->floorPoly;
@@ -206,3 +209,5 @@ s32 Form_RunTravelCamera(Camera* camera, s16 view, s32 (*update)(Camera*, s16))
     camera->bgId = engineBgId;
     return result;
 }
+
+#endif

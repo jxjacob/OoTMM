@@ -1,4 +1,5 @@
 #include <combo.h>
+#include <combo/oot/form_combat.h>
 #include <combo/actor_ovl.h>
 #include <combo/oot_gameplay_memory.h>
 
@@ -59,6 +60,81 @@ EXPORT_SYMBOL(ENEMY_NATIVE_ARENA_OOT_ENABLE, sEnemyArenaEnabled);
 static u32 sEnemyArenaBytes;
 EXPORT_SYMBOL(ENEMY_NATIVE_ARENA_OOT_BYTES, sEnemyArenaBytes);
 
+typedef struct {
+    u16 id;
+    u16 count;
+    u16 overlayCharge;
+    u16 instanceCharge;
+} FormActorReserve;
+
+static FormActorReserve sFormActors[8] __attribute__((section(".data")));
+EXPORT_SYMBOL(OOT_FORM_ACTOR_RESERVES, sFormActors);
+u32 gOotFormBankBytes __attribute__((section(".data")));
+EXPORT_SYMBOL(OOT_FORM_BANK_BYTES, gOotFormBankBytes);
+void* gOotFormBank;
+
+static u16 sAttackSlots __attribute__((section(".data")));
+EXPORT_SYMBOL(OOT_FORM_ATTACK_SLOTS, sAttackSlots);
+
+static u32 formAttackCount(void)
+{
+    u32 count = 0;
+    for (unsigned i = 2; i < 7; ++i)
+        count += MIN(sFormActors[i].count, gActorOvl[sFormActors[i].id].count);
+    return count;
+}
+
+int OotForm_CanSpawn(PlayState* play, s16 id, u16 params)
+{
+    if (id == ACTOR_OOT_FORM_STRIKE)
+        return gActorOvl[id].data && !gActorOvl[id].count && params == OotPlayerForm();
+    for (unsigned i = 0; i < ARRAY_COUNT(sFormActors); ++i) {
+        const FormActorReserve* row = &sFormActors[i];
+        if (!row->count || row->id != id)
+            continue;
+        if (id == ACTOR_EN_M_FIRE1 && params != FORM_DROPPED_NUT_IMPACT)
+            return 1;
+        if (id == ACTOR_OOT_DEKU_FLOWER) {
+            int count = 0;
+            for (Actor* flower = play->actorCtx.actors[ACTORCAT_BG].first; flower; flower = flower->next) {
+                if (flower->id == id && (flower->room < 0 || flower->room == play->roomCtx.curRoom.num)) {
+                    ++count;
+                    if ((params & 0x600) == 0x600 && (flower->params & 0x200))
+                        Actor_Kill(flower);
+                }
+            }
+            if (count >= row->count / 2)
+                return 0;
+        }
+        return gActorOvl[id].count < row->count && (i < 2 || i >= 7 || formAttackCount() < sAttackSlots);
+    }
+    return 1;
+}
+
+static u32 formHeadroom(int slots)
+{
+    u32 reserve = 0;
+    for (unsigned i = 0; i < ARRAY_COUNT(sFormActors); ++i) {
+        const FormActorReserve* row = &sFormActors[i];
+        ActorOvl* ovl = &gActorOvl[row->id];
+        u32 limit = row->count;
+        if (row->id == ACTOR_OOT_DEKU_FLOWER && gPlay && gPlay->numRooms == 1)
+            limit /= 2;
+        if ((!slots || i < 2 || i >= 7) && limit > ovl->count)
+            reserve += (limit - ovl->count) * (slots ? 1 : row->instanceCharge);
+        if (!slots && limit && !ovl->data)
+            reserve += row->overlayCharge;
+    }
+    if (slots)
+        reserve += sAttackSlots - MIN(sAttackSlots, formAttackCount());
+    return reserve;
+}
+
+u32 OotForm_PendingActors(void)
+{
+    return formHeadroom(1);
+}
+
 static void enemyArenaInit(void* start, u32 size)
 {
     EnemyArena* arena = EnemyArenaNative;
@@ -67,10 +143,16 @@ static void enemyArenaInit(void* start, u32 size)
     EnemyArenaNode* previous = NULL;
     EnemyArenaNode* barrier = (EnemyArenaNode*)EnemyArenaExtensionBase;
     u32 begin, end;
+    u32 arenaBytes = ENEMY_ARENA_EXTENSION_SIZE - gOotFormBankBytes;
+    if (gOotFormBankBytes)
+        arenaBytes -= OOT_FORM_SHARED_BYTES;
+    gOotFormBank = NULL;
     sEnemyArenaBytes = 0;
     EnemyArenaOriginalInit(start, size);
     if (sEnemyArenaEnabled != 1 || EnemyArenaMemorySize < 0x800000u ||
         (u32)EnemyArenaFramebufferEnd() > 0x80400000u || EnemyArenaPayloadEnd > 0x80480000u)
+        return;
+    if (gOotFormBankBytes > ENEMY_ARENA_EXTENSION_SIZE / 2 || (gOotFormBankBytes & 15))
         return;
     begin = (u32)arena->start;
     if (!begin || size > 0x400000u || begin >= 0x80400000u ||
@@ -91,9 +173,9 @@ static void enemyArenaInit(void* start, u32 size)
         tail = tail->next;
     }
     memset(barrier, 0, sizeof(*barrier));
-    EnemyArenaBlockInit(&extra, barrier + 1, ENEMY_ARENA_EXTENSION_SIZE - sizeof(*barrier));
+    EnemyArenaBlockInit(&extra, barrier + 1, arenaBytes - sizeof(*barrier));
     if (extra.head != barrier + 1 || extra.head->magic != 0x7373 || !extra.head->isFree ||
-        extra.head->size != ENEMY_ARENA_EXTENSION_SIZE - 2 * sizeof(*barrier))
+        extra.head->size != arenaBytes - 2 * sizeof(*barrier))
         return;
     barrier->magic = 0x7373;
     barrier->previous = tail;
@@ -101,8 +183,10 @@ static void enemyArenaInit(void* start, u32 size)
     barrier->owner = arena;
     extra.head->previous = barrier;
     tail->next = barrier;
-    arena->size += ENEMY_ARENA_EXTENSION_SIZE;
-    sEnemyArenaBytes = ENEMY_ARENA_EXTENSION_SIZE;
+    arena->size += arenaBytes;
+    sEnemyArenaBytes = arenaBytes;
+    if (gOotFormBankBytes)
+        gOotFormBank = (void*)(EnemyArenaExtensionBase + arenaBytes);
 }
 PATCH_CALL(0x8009ade8, enemyArenaInit);
 ALIGNED(16) static const u32 kEnemyArenaOotV1[] = {
@@ -161,9 +245,8 @@ u32 comboEnemyOotGameplayReserve(void)
     for (u32 i = 0; i < 37; ++i)
         if (effects[i][4] && effects[i][2])
             used += ((effects[i][3] - effects[i][2] + 15) & ~15u) + 48;
-    if (used >= OOT_GAMEPLAY_NATIVE_RESERVE - OOT_GAMEPLAY_FRAGMENT_RESERVE)
-        return OOT_GAMEPLAY_FRAGMENT_RESERVE;
-    return OOT_GAMEPLAY_NATIVE_RESERVE - used;
+    return formHeadroom(0) + MAX(OOT_GAMEPLAY_FRAGMENT_RESERVE,
+        OOT_GAMEPLAY_NATIVE_RESERVE - MIN(used, OOT_GAMEPLAY_NATIVE_RESERVE));
 }
 
 ALIGNED(16) static const u32 kGameplayReserveOotV1[] = {

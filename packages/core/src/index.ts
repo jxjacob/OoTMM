@@ -1,3 +1,4 @@
+export { OOT_FORM_BANKS, OOT_FORM_ACTORS, ootFormMemory } from './oot-form-memory';
 export * from './monitor';
 export * from './random';
 export * from './regions';

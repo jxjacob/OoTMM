@@ -1,4 +1,12 @@
 #include <combo/oot/form_combat.h>
+#include <combo/oot_gameplay_memory.h>
+#include <combo/actor_ovl.h>
+#include <combo/dma.h>
+
+static u32 sFormBanksVrom __attribute__((section(".data")));
+EXPORT_SYMBOL(OOT_FORM_BANK_TABLE, sFormBanksVrom);
+
+u32 Overlay_Load(u32, u32, u32, u32, void*);
 
 void (*gFormAttackDistortion)(Camera*);
 void (*gFormGetItemCamera)(Camera*, f32*);
@@ -57,7 +65,7 @@ FormCombatActor* OotForm_CombatActor(PlayState* play)
     Actor* actor = play->actorCtx.actors[ACTORCAT_ITEMACTION].first;
     while (actor && actor->id != ACTOR_OOT_FORM_STRIKE)
         actor = actor->next;
-    return (FormCombatActor*)actor;
+    return actor && actor->update && actor->params == OotPlayerForm() ? (FormCombatActor*)actor : NULL;
 }
 
 u8 OotForm_CombatAction(PlayState* play)
@@ -69,10 +77,19 @@ u8 OotForm_CombatAction(PlayState* play)
 FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player)
 {
     FormCombatActor* combat = OotForm_CombatActor(play);
-    if (!combat && OotPlayerForm() != ITEM_NONE)
-        combat = (FormCombatActor*)Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_FORM_STRIKE,
-            player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z, 0, 0, 0, 0);
-    return combat && combat->actor.update ? combat : NULL;
+    u8 form = OotPlayerForm();
+    ActorOvl* slot = &gActorOvl[ACTOR_OOT_FORM_STRIKE];
+    unsigned index = form - ITEM_OOT_FORM_DEKU;
+    if (combat || slot->count || index > ITEM_OOT_FORM_FIERCE_DEITY - ITEM_OOT_FORM_DEKU || !gOotFormBank)
+        return combat;
+    if (comboDmaLoadFilePartial(slot, sFormBanksVrom, index * sizeof(*slot), sizeof(*slot)) != sizeof(*slot) ||
+        !slot->vramStart || slot->vramEnd - slot->vramStart > gOotFormBankBytes)
+        return NULL;
+    slot->data = gOotFormBank;
+    slot->type = 1;
+    Overlay_Load(slot->vromStart, slot->vromEnd, slot->vramStart, slot->vramEnd, slot->data);
+    return (FormCombatActor*)Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_FORM_STRIKE,
+        player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z, 0, 0, 0, form);
 }
 
 void OotForm_UpdateCombat(PlayState* play, Player* player, Input* input)

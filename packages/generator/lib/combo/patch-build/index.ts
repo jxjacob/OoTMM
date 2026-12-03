@@ -6,7 +6,7 @@ import type { DecompressedRoms } from '../decompress';
 import type { PatchGroup } from './group';
 
 import { GAMES } from '@ootmm/data';
-import { Monitor, enemyMemoryBuildBounds } from '@ootmm/core';
+import { Monitor, enemyMemoryBuildBounds, OOT_FORM_BANKS, OOT_FORM_ACTORS, ootFormMemory } from '@ootmm/core';
 import { isEntranceShuffle } from '@ootmm/logic';
 import { CONFIG } from '../config';
 import { Patcher } from './patcher';
@@ -147,6 +147,9 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
       /* Handle extra overlays */
       const allOverlays = await fileResolver.glob(/ovl\/(oot|mm)\/.+\.zovlx$/);
       const overlays = allOverlays.filter((f) => f.startsWith(`ovl/${game}`));
+      const formMemory = ootFormMemory(args.settings, 2);
+      const formBanks = new Uint8Array(4 * 32);
+      const foundFormBanks = new Set<number>();
       const actorSlots = new Map<number, string>();
       for (const ov of overlays) {
         /* Resolve and inject the new overlay */
@@ -163,6 +166,23 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
           if (vramEnd <= vramStart || vramEnd - vramStart > bound.memory || data.length > bound.memory ||
             profile < 0 || profile % 4 || profile + 32 > data.length || bufReadU32BE(data, profile + 12) > bound.instance)
             throw Error(`Enemy memory facts need refreshing after overlay growth: ${ov}`);
+        }
+        const formBank = game === 'oot' ? OOT_FORM_BANKS.findIndex(bank =>
+          ov === `ovl/oot/oot_ovl_Form_Strike_${bank.name}.zovlx`) : -1;
+        const formActor = game === 'oot' ? OOT_FORM_ACTORS.find(actor => formBank >= 0
+          ? actor.id === 0x7e : ov === `ovl/oot/oot_ovl_${actor.name}.zovlx`) : undefined;
+        if (formActor) {
+          const profile = bufReadU32BE(header, 8) - vramStart;
+          const limit = formBank >= 0 ? OOT_FORM_BANKS[formBank].bytes : formActor.overlay;
+          if (type !== 1 || bufReadU32BE(header, 4) !== formActor.id ||
+            profile < 0 || profile % 4 || profile + 32 > data.length || bufReadU16BE(data, profile) !== formActor.id ||
+            bufReadU32BE(data, profile + 12) > formActor.instance || vramEnd <= vramStart ||
+            vramEnd - vramStart > limit || data.length > limit)
+            throw Error('Refresh OoT form memory bounds for ' + ov);
+          if (formBank >= 0) {
+            foundFormBanks.add(formBank);
+            if (!formMemory.enabled[formBank]) continue;
+          }
         }
         let vromStart: number;
         if (type === 0x04 || type === 0x05) {
@@ -197,6 +217,12 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
           /* Actor */
           const actorId = bufReadU32BE(header, 0x04);
           const vramInit = bufReadU32BE(header, 0x08);
+          if (formBank >= 0) {
+            const at = formBank * 32;
+            [vromStart, vromEnd, vramStart, vramEnd, 0, vramInit].forEach((word, i) =>
+              bufWriteU32BE(formBanks, at + i * 4, word));
+            continue;
+          }
           const previous = actorSlots.get(actorId);
           if (previous) throw new Error('Duplicate actor overlay slot: ' + previous + ' and ' + ov);
           actorSlots.set(actorId, ov);
@@ -287,6 +313,44 @@ export async function buildPatchfiles(args: BuildPatchfileIn): Promise<Patchfile
           const fileAddr = args.addresses[game].fileFromROM(base);
           p.addPatch(fileAddr.name, fileAddr.offset, patch);
         }
+      }
+
+      if (game === 'oot') {
+        if (foundFormBanks.size !== OOT_FORM_BANKS.length || actorSlots.has(0x7e) ||
+          bufReadU32BE(rom, gc.actorsOvlAddr + 0x7e * 32 + 20))
+          throw Error('Missing form combat bank or occupied OoT combat slot');
+        for (const actor of formMemory.actors) {
+          if (!actor.count || actor.id === 0x7e) continue;
+          if (actor.id === 0x56) {
+            const entry = gc.actorsOvlAddr + actor.id * 32;
+            const lo = bufReadU32BE(rom, entry + 8);
+            const offset = bufReadU32BE(rom, entry + 20) - lo;
+            const address = bufReadU32BE(rom, entry) + offset;
+            if (actorSlots.has(actor.id) || bufReadU32BE(rom, entry + 12) - lo !== actor.overlay ||
+              bufReadU16BE(rom, address) !== actor.id || bufReadU32BE(rom, address + 12) !== actor.instance)
+              throw Error('Refresh the OoT dropped nut impact budget');
+          } else if (!actorSlots.get(actor.id)?.endsWith('_ovl_' + actor.name + '.zovlx')) {
+            throw Error('Missing OoT form actor ' + actor.name);
+          }
+        }
+        const limits = new Uint8Array(formMemory.actors.length * 8);
+        const view = new DataView(limits.buffer);
+        formMemory.actors.forEach((actor, i) => {
+          [actor.id, actor.count, actor.overlayCharge, actor.instanceCharge].forEach((word, j) =>
+            view.setUint16(i * 8 + j * 2, word));
+        });
+        const capacity = new Uint8Array(4);
+        bufWriteU32BE(capacity, 0, formMemory.bankBytes);
+        if (formMemory.bankBytes) {
+          const pointer = new Uint8Array(4);
+          bufWriteU32BE(pointer, 0, ovlAddr);
+          p.addNewFile({ name: 'oot/form_combat_banks', vrom: ovlAddr, data: formBanks, compressed: false });
+          ovlAddr += formBanks.length;
+          p.addSymbolPatch('OOT_FORM_BANK_TABLE', pointer);
+        }
+        p.addSymbolPatch('OOT_FORM_BANK_BYTES', capacity);
+        p.addSymbolPatch('OOT_FORM_ATTACK_SLOTS', Uint8Array.of(0, formMemory.attackSlots));
+        p.addSymbolPatch('OOT_FORM_ACTOR_RESERVES', limits);
       }
 
       /* Remove some useless files */

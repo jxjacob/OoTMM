@@ -10,6 +10,12 @@
 #define OOT_GAMEPLAY_CUSTOM_BASE 0x80580000u
 #define OOT_GAMEPLAY_CUSTOM_RESERVE 0x80000u
 #define OOT_GAMEPLAY_ACTOR_SLOTS 96u
+#define OOT_FORM_SHARED_BYTES 0x260u
+extern u32 gOotFormBankBytes;
+extern void* gOotFormBank;
+struct PlayState;
+int OotForm_CanSpawn(struct PlayState* play, s16 id, u16 params);
+u32 OotForm_PendingActors(void);
 int comboEnemyOotHeadroomEnabled(void);
 u32 comboEnemyOotGameplayReserve(void);
 static inline int comboOotGameplayObject(u16 id)

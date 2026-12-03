@@ -889,7 +889,7 @@ static Actor* enemySpawnRegistered(ActorContext* actorCtx, PlayState* play, s16 
     }
 
 #if defined(GAME_OOT)
-    if (actorCtx->total >= 200)
+    if (actorCtx->total + OotForm_PendingActors() >= 200)
 #else
     if (actorCtx->totalLoadedActors >= 255)
 #endif

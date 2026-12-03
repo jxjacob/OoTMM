@@ -1,18 +1,17 @@
+#ifndef OOT_FORM_COMBAT_PLAYER_ACTIONS_H
+#define OOT_FORM_COMBAT_PLAYER_ACTIONS_H
+
 #include <combo/oot/form_combat.h>
 #include <combo/common/animation.h>
 #include <combo/player.h>
 #include <combo/oot/player_action.h>
 #include <combo/oot/regs.h>
 
-int Form_RunGoronPunch(FormCombatActor* combat, PlayState* play, Player* player);
 int Form_RunGoronRoll(FormCombatActor* combat, PlayState* play, Player* player);
-int Form_RunDekuSpin(FormCombatActor*, PlayState*, Player*);
-void Form_AfterDekuHopSpin(FormCombatActor*, Player*);
-int Form_RunDekuFlower(FormCombatActor* combat, PlayState* play, Player* player);
 
-void Form_ApplyBoots(PlayState* play, Player* player, const s16 boots[2][18])
+static void Form_ApplyBoots(PlayState* play, Player* player, const s16 boots[2][18])
 {
-    u8 item = OotPlayerForm();
+    u8 item = FORM_MASK;
     int submerged = (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) &&
         (item == ITEM_OOT_FORM_GORON || gOotFormZoraSink);
     const s16* regs = boots[submerged];
@@ -49,7 +48,7 @@ static void queuePose(PlayState* play, const ComboImportedPlayerAnimationHeader*
         ((QueueFrame)0x8008b4c4)(play, animation, frame % length, 22, joints);
 }
 
-void Form_UpdateBodyBurn(PlayState* play, Player* player)
+static void Form_UpdateBodyBurn(PlayState* play, Player* player)
 {
     if ((player->stateFlags1 & PLAYER_STATE1_DEAD) &&
         player->skelAnime.curFrame >= player->skelAnime.endFrame &&
@@ -77,17 +76,17 @@ void Form_UpdateBodyBurn(PlayState* play, Player* player)
     player->speedXZ = player->actor.speed = 0.f;
 }
 
-void Form_GetItemCamera(Camera* camera, f32* playerHeight)
+static void Form_GetItemCamera(Camera* camera, f32* playerHeight)
 {
     static const struct {
         s8 height, yOffset, distance, pitch, forward, fov;
     } presets[] = {
-        { 36, -15, 90, -8,  0, 60 },  
-        { 80,  20, 45, 55, 12, 55 },  
-        { 68,  10, 70, 30,  4, 42 },  
-        {124, -30, 35, 40,  6, 80 },  
+        { 36, -15, 90, -8,  0, 60 },
+        { 80,  20, 45, 55, 12, 55 },
+        { 68,  10, 70, 30,  4, 42 },
+        {124, -30, 35, 40,  6, 80 },
     };
-    u8 item = OotPlayerForm();
+    u8 item = FORM_MASK;
     if (camera->data2 != 9 || item < ITEM_OOT_FORM_DEKU || item > ITEM_OOT_FORM_FIERCE_DEITY ||
         camera->focalActor != &GET_PLAYER(camera->play)->actor)
         return;
@@ -110,14 +109,13 @@ void Form_GetItemCamera(Camera* camera, f32* playerHeight)
     view->timer = 6;
 }
 
-const ComboImportedPlayerAnimationHeader* Form_SelectPose(FormCombatActor* combat, PlayState* play, Player* player, FormPoseState* state)
+static const ComboImportedPlayerAnimationHeader* Form_SelectPose(FormCombatActor* combat, PlayState* play, Player* player, FormPoseState* state)
 {
-    u8 item = OotPlayerForm();
+    u8 item = FORM_MASK;
     FormGoronRollState* roll = state->goronRoll;
     const ComboImportedPlayerAnimationHeader* anim = NULL;
     unsigned frame;
 
-    /* The native Gold Gauntlets animation drives the pillar's hand rotation. */
     if (item == ITEM_OOT_FORM_GORON &&
         ((u32)player->skelAnime.animation == 0x04002f98 ||
          (u32)player->skelAnime.animation == 0x04002fa0))
@@ -294,7 +292,7 @@ static int zoraLadderTopExit(PlayState* play, Player* player)
     return 1;
 }
 
-int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player)
+static int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player)
 {
     if (player->isBurning &&
         player->skelAnime.animation == (void*)&gPlayerAnim_form_deku_zora_burn)
@@ -302,15 +300,15 @@ int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* playe
         LinkAnimation_Update(play, &player->skelAnime);
         return 1;
     }
-    if (combat->action == FORM_ACTION_WATER_FAIL && OotPlayerForm() == ITEM_OOT_FORM_GORON) {
+    if (combat->action == FORM_ACTION_WATER_FAIL && FORM_MASK == ITEM_OOT_FORM_GORON) {
         LinkAnimation_Update(play, &player->skelAnime);
         return 1;
     }
     if (player->stateFlags1 & PLAYER_STATE1_DEAD)
         return 0;
-    if (Form_RunZoraAction(combat, play, player))
+    if (FORM_MASK == ITEM_OOT_FORM_ZORA && Form_RunZoraAction(combat, play, player))
         return 1;
-    u8 form = OotPlayerForm();
+    u8 form = FORM_MASK;
     if (form == ITEM_OOT_FORM_ZORA &&
         player->actionFunc == OverlayAddr(0x80849fa4)) {
         if (zoraLadderTopExit(play, player))
@@ -322,11 +320,13 @@ int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* playe
         ladderProbe->z = oldReach;
         return 1;
     }
-    if (form == ITEM_OOT_FORM_DEKU && (Form_RunDekuSpin(combat, play, player) || Form_RunDekuFlower(combat, play, player)))
+#if FORM_MASK == ITEM_OOT_FORM_DEKU
+    if (Form_RunDekuSpin(combat, play, player) || Form_RunDekuFlower(combat, play, player))
         return 1;
-    if (form == ITEM_OOT_FORM_GORON &&
-        (Form_RunGoronRoll(combat, play, player) || Form_RunGoronPunch(combat, play, player)))
+#elif FORM_MASK == ITEM_OOT_FORM_GORON
+    if (Form_RunGoronRoll(combat, play, player) || Form_RunGoronPunch(combat, play, player))
         return 1;
+#endif
     if (form != ITEM_OOT_FORM_DEKU && form != ITEM_OOT_FORM_GORON)
         return 0;
 
@@ -355,7 +355,9 @@ int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* playe
     void* previousAction = player->actionFunc;
     f32 previousOffset = player->actor.shape.yOffset;
     ((void (*)(Player*, PlayState*))previousAction)(player, play);
+#if FORM_MASK == ITEM_OOT_FORM_DEKU
     Form_AfterDekuHopSpin(combat, player);
+#endif
     player->ledgeClimbType = climbType;
     player->actor.bgCheckFlags |= wallInteract;
     if (form == ITEM_OOT_FORM_DEKU)
@@ -365,3 +367,5 @@ int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* playe
     }
     return 1;
 }
+
+#endif

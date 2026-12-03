@@ -1,3 +1,6 @@
+#ifndef OOT_FORM_COMBAT_HUD_H
+#define OOT_FORM_COMBAT_HUD_H
+
 #include <combo/oot/form_combat.h>
 #include <combo/oot/regs.h>
 #include <combo/custom.h>
@@ -70,7 +73,7 @@ static int actionLabelA(PlayState* play, Player* p, u8 form, u8 action)
     return -1;
 }
 
-void Form_UpdateHud(PlayState* play, int after)
+static void Form_UpdateHud(PlayState* play, int after)
 {
     InterfaceContext* hud = &play->interfaceCtx;
     if (after <= 0) {
@@ -96,7 +99,7 @@ void Form_UpdateHud(PlayState* play, int after)
         return;
     }
     Player* p = GET_PLAYER(play);
-    u8 form = OotPlayerForm();
+    u8 form = FORM_MASK;
     if (!p || play->pauseCtx.state || play->msgCtx.msgMode || OotForm_CutsceneFrame() ||
         p->csAction || p->rideActor || play->transitionTrigger || play->shootingGalleryStatus > 1 ||
         (p->stateFlags1 & (PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING | PLAYER_ACTOR_STATE_GET_ITEM |
@@ -163,7 +166,7 @@ static void drawNutCount(PlayState* play)
     int nuts = gSave.info.inventory.ammo[ITS_OOT_NUTS];
     int x = R_ITEM_AMMO_X(0);
     int y = R_ITEM_AMMO_Y(0);
-    u8* digits = (u8*)0x020035c0;  
+    u8* digits = (u8*)0x020035c0;
     OPEN_DISPS(play->state.gfxCtx);
     gDPPipeSync(OVERLAY_DISP++);
     gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
@@ -179,9 +182,9 @@ static void drawNutCount(PlayState* play)
     CLOSE_DISPS();
 }
 
-int Form_DrawHud(PlayState* play)
+static int Form_DrawHud(PlayState* play)
 {
-    u8 form = OotPlayerForm();
+    u8 form = FORM_MASK;
     Player* p = GET_PLAYER(play);
     if (form == ITEM_NONE || !p || play->pauseCtx.state || OotForm_CutsceneFrame() ||
         (p->stateFlags1 & PLAYER_ACTOR_STATE_EPONA) || play->shootingGalleryStatus > 1 ||
@@ -216,3 +219,5 @@ int Form_DrawHud(PlayState* play)
     }
     return 1;
 }
+
+#endif

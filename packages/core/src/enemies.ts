@@ -1,3 +1,4 @@
+import { ootFormMemory } from './oot-form-memory';
 import { ENEMY_WATER_SURFACE_SLOTS } from './enemy-water-surface-data';
 import { ENEMY_GOLD_ACCESS } from './enemy-gold-access';
 import { OOT_VANILLA_SLOT_LOGIC } from './enemy-vanilla-slot-data';
@@ -1614,12 +1615,14 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
     const costs = unit.choices.map(choice => actualCost(location, choice.get(location)!));
     return [location, { shared: {}, instances: Math.min(...costs.map(c => c.instances)), actors: Math.min(...costs.map(c => c.actors)) }] as const;
   })));
+  const formBudgets = [ootFormMemory(settings, 1), ootFormMemory(settings, 2)];
   const states = rooms.flatMap((a, i) => rooms.slice(i).map(b => ({
     a, b,
     slots: units.flatMap((unit, index) => unit.members.some(l => l.room === a || l.room === b) ? [index] : []),
     roomCount: a === b ? 1 : 2,
+    forms: formBudgets[Number(a !== b)],
     baseActors: (roomBase.get(a) ?? 0) + (a === b ? 0 : roomBase.get(b) ?? 0),
-    dynamicCollisionAllowance: Math.max(0, ENEMY_MEMORY_POLICY.dynamicCollisionLimit - ENEMY_MEMORY_POLICY.dynamicCollisionReserve -
+    dynamicCollisionAllowance: Math.max(0, ENEMY_MEMORY_POLICY.dynamicCollisionLimit - ENEMY_MEMORY_POLICY.dynamicCollisionReserve - formBudgets[Number(a !== b)].flowers -
       enemyOriginalRoomDynamicCollisions('oot', locations[0].mq, locations[0].scene, a) -
       (a === b ? 0 : enemyOriginalRoomDynamicCollisions('oot', locations[0].mq, locations[0].scene, b))),
   })));
@@ -1651,9 +1654,9 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
         total = evaluateMemory(costs);
         stateTotals.set(state, { choices: slots.map(slot => selected[slot]), value: total });
       }
-      const excess = Math.max(0, total.bytes / OOT_SELECTED_ENEMY_RESOURCE_ENVELOPE - 1,
+      const excess = Math.max(0, total.bytes / (OOT_SELECTED_ENEMY_RESOURCE_ENVELOPE - state.forms.bytes) - 1,
         (total.dynamicCollisions - dynamicCollisionAllowance) / ENEMY_MEMORY_POLICY.dynamicCollisionLimit,
-        (total.actors + baseActors) / (OOT_GAMEPLAY_POLICY.actorLimit - OOT_GAMEPLAY_POLICY.actorSlots) - 1,
+        (total.actors + baseActors) / (OOT_GAMEPLAY_POLICY.actorLimit - state.forms.reservedSlots) - 1,
         total.foreign / 30 - 1, total.models / 80 - 1);
       if (excess > 0)
         failures?.push({ excess, slots, roomCount });
@@ -2779,6 +2782,7 @@ export function enemyOotSceneMemoryReports(plan: EnemyPlan, options: EnemyMemory
     const gold = ENEMY_GOLD_SOURCES.find(s => s.game === 'oot' && s.key === row.source);
     if (gold && !layouts.has(gold.scene)) layouts.set(gold.scene, gold.slots[0].mq);
   }
+  const formBudgets = [ootFormMemory(options, 1), ootFormMemory(options, 2)];
   const extra = ootSupplementalMemoryRows(plan, options, scene => layouts.get(scene) ?? false);
   const scenes = new Set([...layouts.keys(), ...extra.map(r => r.scene)]);
   return [...scenes].flatMap(scene => {
@@ -2802,14 +2806,15 @@ export function enemyOotSceneMemoryReports(plan: EnemyPlan, options: EnemyMemory
     const rooms = [...new Set([...ootMemoryRooms(scene, mq), ...byRoom.keys()])];
     const baseline = (room: number) => Math.max(0, (roomCounts as Readonly<Record<string, number>>)[`${scene}/${room}/${mq}`] ?? 32) - (count.get(room) ?? 0);
     return rooms.flatMap((a, i) => rooms.slice(i).map(b => {
+      const forms = formBudgets[Number(a !== b)];
       const total = enemyMemoryTotal([...(byRoom.get(a) ?? []), ...(a === b ? [] : byRoom.get(b) ?? [])]);
       return {
-        scene, mq, rooms: a === b ? [a] : [a, b], bytes: total.bytes, budget: OOT_SELECTED_ENEMY_RESOURCE_ENVELOPE,
-        actors: total.actors + Math.max(0, baseline(a)) + (a === b ? 0 : Math.max(0, baseline(b))), actorBudget: OOT_GAMEPLAY_POLICY.actorLimit - OOT_GAMEPLAY_POLICY.actorSlots,
+        scene, mq, rooms: a === b ? [a] : [a, b], bytes: total.bytes, budget: OOT_SELECTED_ENEMY_RESOURCE_ENVELOPE - forms.bytes, formBytes: forms.bytes,
+        actors: total.actors + Math.max(0, baseline(a)) + (a === b ? 0 : Math.max(0, baseline(b))), actorBudget: OOT_GAMEPLAY_POLICY.actorLimit - forms.reservedSlots,
         models: [...total.shared.keys()].filter(k => k.startsWith('model/')).length,
         foreign: [...total.shared.keys()].filter(k => k.startsWith('foreign/')).length,
         dynamicCollisions: total.dynamicCollisions,
-        collisionBudget: Math.max(0, ENEMY_MEMORY_POLICY.dynamicCollisionLimit - ENEMY_MEMORY_POLICY.dynamicCollisionReserve -
+        collisionBudget: Math.max(0, ENEMY_MEMORY_POLICY.dynamicCollisionLimit - ENEMY_MEMORY_POLICY.dynamicCollisionReserve - forms.flowers -
           enemyOriginalRoomDynamicCollisions('oot', mq, scene, a) - (a === b ? 0 : enemyOriginalRoomDynamicCollisions('oot', mq, scene, b)))
       };
     }));

@@ -1,4 +1,7 @@
-#include "Form_Deku.h"
+#ifndef OOT_FORM_COMBAT_GROUND_EFFECTS_H
+#define OOT_FORM_COMBAT_GROUND_EFFECTS_H
+
+#include <combo/oot/form_combat.h>
 #include <combo/custom.h>
 #include <combo/effect.h>
 #include <combo/object.h>
@@ -20,41 +23,15 @@ static WeaponInfo sHat;
 enum { OOT_MATERIAL_DIRT, OOT_MATERIAL_SAND };
 s32 SurfaceType_GetMaterial(CollisionContext* colCtx, CollisionPoly* poly, s32 bgId);
 
-void Form_DekuUpdateAirPose(FormCombatActor* combat, Player* player)
-{
-    static const struct {
-        u32 native;
-        const ComboImportedPlayerAnimationHeader* donor;
-    } poses[] = {
-        { 0x04002fe0, &gPlayerAnim_form_deku_jump },
-        { 0x04003148, &gPlayerAnim_form_deku_run_jump },
-        { 0x04003020, &gPlayerAnim_form_deku_landing },
-        { 0x04003028, &gPlayerAnim_form_deku_land },
-        { 0x04003040, &gPlayerAnim_form_deku_fall_wait },
-        { 0x04003150, &gPlayerAnim_form_deku_run_land },
-        { 0x04003168, &gPlayerAnim_form_deku_short_land },
-        { 0x04003170, &gPlayerAnim_form_deku_short_land },
-    };
-    combat->waterPose = NULL;
-    for (unsigned i = 0; i < ARRAY_COUNT(poses); ++i) {
-        if ((u32)player->skelAnime.animation == poses[i].native ||
-            player->skelAnime.animation == (void*)poses[i].donor) {
-            combat->waterPose = poses[i].donor;
-            combat->waterFrame = MIN(player->skelAnime.curFrame, poses[i].donor->frameCount - 1.f);
-            return;
-        }
-    }
-}
-
 static EffectBlureInit2 sHatInit = {
-    0, 8, 0,  
+    0, 8, 0,
     { 255, 255, 255, 255 }, { 255, 255, 255, 64 },
     { 255, 255, 255, 0 }, { 255, 255, 255, 0 },
-    8, 0, 2, 0,  
+    8, 0, 2, 0,
     { 0, 0, 0, 0 }, { 0, 0, 0, 0 },
 };
 
-void Form_GroundEffectsInit(void)
+static void Form_GroundEffectsInit(void)
 {
     sMarkCount = sMarkBreak = 0;
     sHatEffect = -1;
@@ -143,10 +120,10 @@ static void addMark(PlayState* play, Player* player, f32 halfWidth, s16 yaw)
     sMarkBreak = 0;
 }
 
-void Form_GroundEffectsUpdate(FormCombatActor* combat, PlayState* play, Player* player)
+static void Form_GroundEffectsUpdate(FormCombatActor* combat, PlayState* play, Player* player)
 {
     Actor* a = &player->actor;
-    u8 form = OotPlayerForm();
+    u8 form = FORM_MASK;
     int dekuSpin = form == ITEM_OOT_FORM_DEKU && (combat->spinEffects & 1) && (a->bgCheckFlags & BGCHECKFLAG_GROUND);
     unsigned out = 0;
     for (unsigned i = 0; i < sMarkCount; ++i) {
@@ -198,26 +175,7 @@ void Form_GroundEffectsUpdate(FormCombatActor* combat, PlayState* play, Player* 
     }
 }
 
-void Form_DekuEffectsLimb(FormCombatActor* combat, PlayState* play, int limb)
-{
-    if (limb != PLAYER_LIMB_HAT || !(combat->spinEffects & 2))
-        return;
-    EffectBlure* blur = sHatEffect >= 0 ? Effect_GetByIndex(sHatEffect) : NULL;
-    if (!blur) return;
-    Vec3f tipOffset = { 3000.f, 0.f, 0.f }, baseOffset = { 2300.f, 0.f, 0.f };
-    Vec3f tip, base;
-    Matrix_MultVec3f(&tipOffset, &tip);
-    Matrix_MultVec3f(&baseOffset, &base);
-    if (sHat.active && tip.x == sHat.tip.x && tip.y == sHat.tip.y && tip.z == sHat.tip.z &&
-        base.x == sHat.base.x && base.y == sHat.base.y && base.z == sHat.base.z)
-        return;
-    sHat.tip = tip;
-    sHat.base = base;
-    sHat.active = 1;
-    EffectBlure_AddVertex(blur, &tip, &base);
-}
-
-void Form_GroundEffectsDraw(PlayState* play)
+static void Form_GroundEffectsDraw(PlayState* play)
 {
     if (sMarkCount < 2) return;
     void* texture = comboGetObject(CUSTOM_OBJECT_ID_FORM_TIRE_MARK);
@@ -247,7 +205,7 @@ void Form_GroundEffectsDraw(PlayState* play)
         0, 0, 0, COMBINED, 0, 0, 0, COMBINED);
     gSPSetGeometryMode(POLY_OPA_DISP++, G_SHADE | G_SHADING_SMOOTH);
     gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BACK | G_LIGHTING);
-    int goron = OotPlayerForm() == ITEM_OOT_FORM_GORON;
+    int goron = FORM_MASK == ITEM_OOT_FORM_GORON;
     for (unsigned i = 1; i < sMarkCount; ++i) {
         if (!sMarks[i].connect) continue;
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, goron ? 15 : 0, sMarks[i].life * (goron ? 100 : 150) / 62);
@@ -257,9 +215,11 @@ void Form_GroundEffectsDraw(PlayState* play)
     CLOSE_DISPS();
 }
 
-void Form_GroundEffectsDestroy(PlayState* play)
+static void Form_GroundEffectsDestroy(PlayState* play)
 {
     if (sHatEffect >= 0)
         Effect_Delete(play, sHatEffect);
     Form_GroundEffectsInit();
 }
+
+#endif

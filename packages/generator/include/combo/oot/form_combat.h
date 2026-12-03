@@ -40,7 +40,6 @@ typedef struct {
     f32 poundTint;
 } FormGoronRollState;
 
-s16 Form_AdjustMovementStick(const Input* native, Input* adjusted);
 enum {
     FORM_SWIM_NONE, FORM_SWIM_START, FORM_SWIM_FAST, FORM_SWIM_EXIT,
     FORM_SWIM_AIR, FORM_SWIM_BONK, FORM_SWIM_ENTER, FORM_SWIM_WAIT,
@@ -147,39 +146,20 @@ extern void (*gFormAimCameraPrepare)(Camera*);
 extern int (*gFormDrawHud)(PlayState*);
 extern void (*gFormUpdateHud)(PlayState*, int);
 extern void* gFormHudALabel;
-int Form_DrawHud(PlayState* play);
-void Form_UpdateHud(PlayState* play, int after);
 FormCombatActor* OotForm_CombatActor(PlayState* play);
 FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player);
 u8 OotForm_CombatAction(PlayState* play);
 void comboEnemySfxActor(Actor* actor, u16 sfx);
 void comboEnemySfxFlagged(Actor* actor, u16 sfx);
 enum { FORM_BUBBLE_AIM_NONE, FORM_BUBBLE_AIM_FREE, FORM_BUBBLE_AIM_PARALLEL, FORM_BUBBLE_AIM_ACTOR };
-int Form_DekuAimMode(PlayState* play, Player* player, Input* input, int previous);
-void Form_UpdateAim(FormCombatActor* combat, Player* player, Input* input);
-s16 Form_AimCameraMode(FormCombatActor* combat, Camera* camera, s16 mode);
-void Form_AimLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList, Vec3f* pos, Vec3s* rot);
 void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* player, Input* input, FormGoronRollState* state);
 void Form_ResetGoronMagic(FormCombatActor* combat, PlayState* play);
 void Form_UpdateZoraSwim(FormCombatActor* combat, PlayState* play, Player* player, Input* input, FormZoraSwimState* state);
 void Form_AfterZoraSwim(FormCombatActor* combat, PlayState* play, Player* player, FormZoraSwimState* state);
 int Form_RunZoraAction(FormCombatActor* combat, PlayState* play, Player* player);
 int Form_ZoraWaterEffects(FormCombatActor* combat, PlayState* play, Player* player);
-int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player);
-void Form_ApplyBoots(PlayState* play, Player* player, const s16 boots[2][18]);
 extern void (*gFormUpdateBodyBurn)(PlayState*, Player*);
-void Form_UpdateBodyBurn(PlayState* play, Player* player);
 extern void (*gFormGetItemCamera)(Camera*, f32*);
-void Form_GetItemCamera(Camera* camera, f32* playerHeight);
-const ComboImportedPlayerAnimationHeader* Form_SelectPose(FormCombatActor* combat, PlayState* play, Player* player, FormPoseState* state);
-const ComboImportedPlayerAnimationHeader* Form_InstrumentPose(PlayState* play, u8 item, FormInstrumentState* state, Vec3s* pose);
-void Form_DrawAppendage(PlayState* play, int limb, Player* player, const ComboImportedPlayerAnimationHeader* animation, const FormInstrumentState* state);
 void Form_DrawZoraFins(FormCombatActor* combat, PlayState* play, Player* player, int limb);
 void Form_ZoraLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList, Vec3f* pos, Vec3s* rot);
-void Form_GuardBefore(FormCombatActor* combat, PlayState* play, Player* player);
-void Form_GuardAfter(FormCombatActor* combat, PlayState* play, Player* player);
-void Form_GuardReset(FormCombatActor* combat);
-void Form_GuardDestroy(FormCombatActor* combat, PlayState* play);
-void Form_GuardLimb(FormCombatActor* combat, PlayState* play, Player* player, int limb);
-int Form_GuardDraw(FormCombatActor* combat, PlayState* play, Player* player);
 #endif

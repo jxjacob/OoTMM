@@ -1,4 +1,7 @@
-#include "Form_CameraSwing.h"
+#ifndef OOT_ACTORS_FORM_STRIKE_ZORA_SWIMCAMERA_H
+#define OOT_ACTORS_FORM_STRIKE_ZORA_SWIMCAMERA_H
+
+#include "form_combat/camera_swing.h"
 
 f32 Camera_LERPCeilF(f32 target, f32 current, f32 scale, f32 threshold);
 s16 Camera_LERPCeilS(s16 target, s16 current, f32 scale, s16 threshold);
@@ -69,7 +72,7 @@ static void updateAt(Camera* camera, s16 eyeYaw, f32 height, f32 yOffset, f32 de
     Camera_LERPCeilVec3f(&target, &camera->at, camera->atLERPStepScale, camera->atLERPStepScale, depth < 50.f ? .1f : .2f);
 }
 
-static f32 clampDistance(Camera* camera, f32 distance, f32 near, f32 far)
+static f32 swimClampDistance(Camera* camera, f32 distance, f32 near, f32 far)
 {
     f32 target = CLAMP(distance, near, far);
     if (distance / far > 1.2f) {
@@ -81,7 +84,7 @@ static f32 clampDistance(Camera* camera, f32 distance, f32 near, f32 far)
     return Camera_LERPCeilF(target, camera->dist, 1.f / camera->rUpdateRateInv, .1f);
 }
 
-s32 Form_UpdateSwimCamera(Camera* camera, s16 view)
+static s32 Form_UpdateSwimCamera(Camera* camera, s16 view)
 {
     Actor* actor = camera->focalActor;
     f32 depth = camera->waterYPos - camera->eye.y;
@@ -144,7 +147,7 @@ s32 Form_UpdateSwimCamera(Camera* camera, s16 view)
     updateAt(camera, oldNext.yaw, height, units * preset->offset, depth);
 
     VecSphGeo next = OLib_Vec3fDiffToVecGeo(&camera->at, &camera->eyeNext);
-    camera->dist = next.r = clampDistance(camera, next.r, units * preset->minDistance, units * preset->maxDistance);
+    camera->dist = next.r = swimClampDistance(camera, next.r, units * preset->minDistance, units * preset->maxDistance);
     if (fabsf(camera->focalActorPosRot.pos.y - camera->playerGroundY) >= 10.f &&
         fabsf(actor->focus.pos.y - camera->waterYPos) >= 50.f)
         camera->pitchUpdateRateInv = 100.f;
@@ -184,3 +187,5 @@ s32 Form_UpdateSwimCamera(Camera* camera, s16 view)
         camera->atLERPStepScale >= maxScale ? maxScale : 1.1f * camera->atLERPStepScale;
     return 1;
 }
+
+#endif

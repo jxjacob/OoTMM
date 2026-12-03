@@ -1,3 +1,4 @@
+import type { OotFormOptions } from './oot-form-memory';
 import { ENEMY_SOUL_PREVIEW_MEMORY, ENEMY_SOUL_PREVIEW_OBJECTS, ENEMY_UTILITY_MODULE_BYTES } from './enemy-soul-preview-memory-data';
 import { ENEMY_DYNAMIC_COLLISION } from './enemy-collision-data';
 import type { Game } from '@ootmm/data';
@@ -121,7 +122,7 @@ export function enemyScriptedControllerCost(): EnemyMemoryCost {
   return scriptedControllerCost;
 }
 
-export type EnemyMemoryOptions = {
+export type EnemyMemoryOptions = OotFormOptions & {
   mmModelReserve?: number;
   gerudoFortress?: Settings['gerudoFortress'];
   soulsEnemyLens?: 'none' | 'always' | 'lens';

@@ -1,3 +1,6 @@
+#ifndef OOT_ACTORS_DEKU_FLOWER_FLOWER_COLLISION_H
+#define OOT_ACTORS_DEKU_FLOWER_FLOWER_COLLISION_H
+
 /* MM gameplay_keep pink and gold flower collision, with native OoT walkable surfaces. */
 static SurfaceType sSurface[] = { {{0, 0}}, {{0, 0}} };
 /* OoT's floor camera always reads the surface's camera entry, even when
@@ -67,3 +70,5 @@ static CollisionHeader sGoldHeader = {
     { -3625, 0, -3625 }, { 3625, 1100, 3625 }, ARRAY_COUNT(sGoldVertices), sGoldVertices,
     ARRAY_COUNT(sGoldPolys), sGoldPolys, sSurface, sFlowerCamera, 0, NULL,
 };
+
+#endif
