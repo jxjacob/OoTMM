@@ -111,7 +111,9 @@ const equipmentFiles = EQUIPMENT_FILE_KEYS.map(c =>
     .catch(console.error)
 );
 
-Promise.allSettled([...cosmeticFiles, ...equipmentFiles]).finally(() => cosmeticFilesLoaded = true);
+export const cosmeticFilesReady = Promise.allSettled([...cosmeticFiles, ...equipmentFiles]).then(() => {
+  cosmeticFilesLoaded = true;
+});
 
 /* Initial load of config */
 loadFile('oot').then(x => useStore.getState().setRomConfigFile('oot', x)).catch(console.error);

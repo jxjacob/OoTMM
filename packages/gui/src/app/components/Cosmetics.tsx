@@ -15,7 +15,8 @@ import {
 } from './equipment-cosmetic';
 
 import ootmmLogo from '../../assets/logo.png';
-import { useStore } from '../store';
+import { cosmeticFilesReady, useStore } from '../store';
+import { equipmentModelSlots, isModelSlot, setModelEquipment, type ModelSlot } from '../model-equipment';
 import { SettingAvailability } from './settings/Setting';
 
 const COLOR_OPTIONS: { label: string, value: string }[] = [{ value: 'default', label: 'Default' }, { value: 'auto', label: 'Auto' }, { value: 'random', label: 'Random' }, ...Object.entries(COLORS).map(([key, x]) => ({ label: x.name, value: key }))];
@@ -47,17 +48,47 @@ function CosmeticTooltips({ cosmetic }: { cosmetic: string }) {
   </>;
 }
 
-async function addModelEquipment(cosmetic: keyof Cosmetics, file: File, game: EquipmentGame) {
-  const equipment = await equipmentFromPlayerModel(file, game);
-  if (!equipment) return;
+const pendingModels = new Map<ModelSlot, File>();
+
+async function setPlayerModel(slot: ModelSlot, file: File | null) {
+  await cosmeticFilesReady;
+  const game = slot.startsWith('modelOot') ? 'oot' : 'mm';
   const key = game === 'oot' ? 'equipmentOot' : 'equipmentMm';
-  while (useStore.getState().cosmetics[cosmetic] === file) {
-    const current = useStore.getState().cosmetics[key];
-    const matches = await Promise.all(current.map(entry => entry instanceof File && equipment.matches(entry)));
-    if (current !== useStore.getState().cosmetics[key]) continue;
-    if (!matches.includes(true) && useStore.getState().cosmetics[cosmetic] === file)
-      useStore.getState().setCosmetic(key, [...current, equipment.file]);
+  const apply = (equipment: File | null) => useStore.setState(({ cosmetics }) => ({
+    cosmetics: { ...cosmetics, [slot]: file, [key]: setModelEquipment(cosmetics[key], slot, equipment) },
+  }));
+
+  if (!file) {
+    pendingModels.delete(slot);
+    apply(null);
     return;
+  }
+
+  pendingModels.set(slot, file);
+  if (!useStore.getState().cosmetics[slot]) useStore.getState().setCosmetic(slot, file);
+  try {
+    const equipment = await equipmentFromPlayerModel(file, game);
+    while (pendingModels.get(slot) === file) {
+      if (!equipment) {
+        apply(null);
+        break;
+      }
+      const current = useStore.getState().cosmetics[key];
+      const matches = await Promise.all(current.map(entry => entry instanceof File && equipment.matches(entry)));
+      if (pendingModels.get(slot) !== file) return;
+      if (current !== useStore.getState().cosmetics[key]) continue;
+      const match = current.find((entry, i) => matches[i] && entry instanceof File && equipmentModelSlots.has(entry))
+        ?? current[matches.indexOf(true)];
+      apply(match instanceof File ? match : equipment.file);
+      break;
+    }
+  } catch (error) {
+    if (pendingModels.get(slot) === file) {
+      apply(null);
+      throw error;
+    }
+  } finally {
+    if (pendingModels.get(slot) === file) pendingModels.delete(slot);
   }
 }
 
@@ -94,13 +125,14 @@ function Cosmetic({ cosmetic }: { cosmetic: keyof Cosmetics }) {
           accept={data.ext.split(',').map(ext => `.${ext.trim()}`).join(',')}
           file={cosmetics[cosmetic] as File | null}
           onInput={f => {
-            setCosmetic(cosmetic, f);
             setEquipmentError('');
-            if (f && cosmetic.startsWith('model')) {
-              void addModelEquipment(cosmetic, f, cosmetic.startsWith('modelOot') ? 'oot' : 'mm').catch(error => {
-                if (useStore.getState().cosmetics[cosmetic] === f)
+            if (isModelSlot(cosmetic)) {
+              void setPlayerModel(cosmetic, f).catch(error => {
+                if (f && useStore.getState().cosmetics[cosmetic] === f)
                   setEquipmentError(`Could not inspect equipment in ${f.name}: ${errorMessage(error)}`);
               });
+            } else {
+              setCosmetic(cosmetic, f);
             }
           }}
         />{equipmentError && <div role="alert" className="text-sm text-red-400">{equipmentError}</div>}</div>
@@ -315,6 +347,8 @@ function EquipmentFilesField({ game, label, cosmeticKey }: { game: EquipmentGame
   const replace = (original: File, file: File, info: Inspected) => {
     const current = useStore.getState().cosmetics[cosmeticKey];
     if (!Array.isArray(current) || !current.includes(original)) return;
+    const slots = equipmentModelSlots.get(original);
+    if (slots) equipmentModelSlots.set(file, slots);
     inspectionCache.current.set(file, info);
     setFiles(current.map(entry => entry === original ? file : entry) as File[]);
     forceInspectionRender((version) => version + 1);

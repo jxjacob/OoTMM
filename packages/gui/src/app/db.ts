@@ -1,4 +1,5 @@
 import { ENV_KEYS } from './util';
+import { equipmentModelSlots } from './model-equipment';
 
 const dbPromise = openDatabase();
 
@@ -46,13 +47,21 @@ export async function loadFile(name: string): Promise<File | null> {
 }
 
 export async function saveFiles(name: string, files: File[]): Promise<void> {
-  return saveData(name, files);
+  return saveData(name, files.map(file => {
+    const slots = equipmentModelSlots.get(file);
+    return slots?.length ? { file, slots } : file;
+  }));
 }
 
 export async function loadFiles(name: string): Promise<File[] | null> {
   const value = await loadData<unknown>(name);
   if (!Array.isArray(value)) return null;
-  return value.filter((entry): entry is File => entry instanceof File);
+  return value.flatMap(entry => {
+    if (entry instanceof File) return [entry];
+    if (!(entry?.file instanceof File) || !Array.isArray(entry.slots)) return [];
+    equipmentModelSlots.set(entry.file, entry.slots);
+    return [entry.file];
+  });
 }
 
 export async function saveFileLocal(name: string, file: File | null): Promise<void[]> {
