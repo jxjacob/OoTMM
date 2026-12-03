@@ -367,10 +367,12 @@ void Form_UpdateZoraSwim(FormCombatActor* combat, PlayState* play, Player* playe
     }
 }
 
-int Form_ZoraShoreContact(FormCombatActor* combat, PlayState* play, Player* player)
+int Form_ZoraWaterOwnsAction(FormCombatActor* combat, PlayState* play, Player* player)
 {
     FormZoraSwimState* state = combat->swimState;
-    if (sSwimRecoil && (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER))
+    if (player->actor.parent || blocked(play, player))
+        return 0;
+    if (underwaterJump(combat, player) || (sSwimRecoil && (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER)))
         return 1;
     if (!state || sInputOwner != combat || sInputFrame != play->gameplayFrames)
         return 0;
@@ -390,7 +392,7 @@ int Form_ZoraShoreContact(FormCombatActor* combat, PlayState* play, Player* play
         return 0;
     int dashAction = state->phase == FORM_SWIM_START || state->phase == FORM_SWIM_FAST || state->phase == FORM_SWIM_EXIT;
     if (actor->depthInWater > age[0x2c / 4] || actor->depthInWater >= age[0x24 / 4] ||
-        (dashAction && !(actor->bgCheckFlags & BGCHECKFLAG_GROUND)))
+        (dashAction && (actor->bgCheckFlags & BGCHECKFLAG_WATER) && !(actor->bgCheckFlags & BGCHECKFLAG_GROUND)))
         return 0;
     stopSwim(combat, player, state);
     sInputOwner = NULL;
@@ -523,6 +525,7 @@ int Form_RunZoraAction(FormCombatActor* combat, PlayState* play, Player* player)
         if (sReleasedBoots)
             player->stateFlags2 &= ~PLAYER_STATE2_10;
     }
+    player->stateFlags2 &= ~PLAYER_STATE2_11;
     sStickYaw = Form_AdjustMovementStick(*(Input**)OverlayAddr(0x80856734), &sSwimInput);
     if (state->phase != FORM_SWIM_TARGET && state->phase != FORM_SWIM_BONK)
         player->stateFlags2 |= PLAYER_STATE2_5;

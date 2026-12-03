@@ -4,7 +4,7 @@
 
 void Form_ZoraEffectsUpdate(PlayState* play, Player* player, FormCombatActor* combat);
 void Form_ZoraEffectsDestroy(PlayState* play);
-int Form_ZoraShoreContact(FormCombatActor* combat, PlayState* play, Player* player);
+int Form_ZoraWaterOwnsAction(FormCombatActor* combat, PlayState* play, Player* player);
 void Form_ZoraMeleeTrail(PlayState* play, Vec3f* tip, Vec3f* base);
 
 #include "form_combat/combat_actions.h"
@@ -512,6 +512,7 @@ static void drawFormAttack(FormStrike* this, PlayState* play, Player* p, int lim
 
 static void initForm(FormStrike* this)
 {
+    this->base.waterOwnsAction = Form_ZoraWaterOwnsAction;
     this->base.waterEffects = Form_ZoraWaterEffects;
     this->base.drawBarrier = drawZoraBarrier;
     this->base.updateZoraSwim = Form_UpdateZoraSwim;

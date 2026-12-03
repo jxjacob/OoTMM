@@ -8,7 +8,7 @@ export type OotFormOptions = Partial<Pick<Settings,
 export const OOT_FORM_BANKS = [
   { name: 'Deku', bytes: 62256 },
   { name: 'Goron', bytes: 47840 },
-  { name: 'Zora', bytes: 64848 },
+  { name: 'Zora', bytes: 64960 },
   { name: 'Fierce_Deity', bytes: 20272 },
 ] as const;
 
