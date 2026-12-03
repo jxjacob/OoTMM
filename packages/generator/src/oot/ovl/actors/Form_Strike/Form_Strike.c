@@ -3083,20 +3083,25 @@ static void Strike_Init(FormStrike* this, PlayState* play)
 static void Strike_Update(FormStrike* this, PlayState* play)
 {
     this->base.actor.world.pos = GET_PLAYER(play)->actor.world.pos;
-    flowerFragmentUpdate(this, GET_PLAYER(play));
 #if defined(DEBUG) && OOTMM_FLOWER_PLACER
     FlowerPlacer_Track(play);
 #endif
+    if (OotPlayerForm() == ITEM_NONE) {
+        if (this->form != ITEM_NONE) {
+            resetFormMagic(this, play);
+            Form_ResetGoronMagic(&this->base, play);
+            finish(this, play, GET_PLAYER(play));
+            Form_GuardReset(&this->base);
+            Form_UpdateHud(play, -1);
+            this->form = ITEM_NONE;
+        }
+        return;
+    }
+    flowerFragmentUpdate(this, GET_PLAYER(play));
     Form_GroundEffectsUpdate(&this->base, play, GET_PLAYER(play));
     Form_ZoraEffectsUpdate(play, GET_PLAYER(play), &this->base);
     if (this->form == ITEM_OOT_FORM_GORON && OotForm_GoronRolling())
         goronRollSurface(this, play, GET_PLAYER(play));
-    if (OotPlayerForm() == ITEM_NONE) {
-        resetFormMagic(this, play);
-        Form_ResetGoronMagic(&this->base, play);
-        finish(this, play, GET_PLAYER(play));
-        Actor_Kill(&this->base.actor);
-    }
 }
 
 static void Strike_Destroy(FormStrike* this, PlayState* play)
@@ -3131,6 +3136,8 @@ static void Strike_Destroy(FormStrike* this, PlayState* play)
 
 static void Strike_Draw(FormStrike* this, PlayState* play)
 {
+    if (OotPlayerForm() == ITEM_NONE)
+        return;
     flowerFragmentDraw(this, play);
     Form_GroundEffectsDraw(play);
 }
