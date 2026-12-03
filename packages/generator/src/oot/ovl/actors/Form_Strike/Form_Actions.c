@@ -56,35 +56,25 @@ void Form_UpdateBodyBurn(PlayState* play, Player* player)
         !play->transitionTrigger) {
         return;
     }
-    if (!(player->stateFlags1 & PLAYER_STATE1_DEAD) &&
-        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !player->csAction &&
-        !play->transitionTrigger && !Player_InCsMode(play)) {
-        if (player->cylinder.base.ocFlags1 & OC1_HIT)
-            player->actor.world.pos = player->actor.prevPos;
-        Player_SetupActionOoT(play, player, OverlayAddr(0x8084f88c), 0);
-        player->stateFlags1 |= PLAYER_STATE1_DEAD | PLAYER_STATE1_29 | PLAYER_STATE1_31;
-        player->av1.actionVar1 = 1;
-        player->av2.actionVar2 = 0;
-        player->speedXZ = player->actor.speed = 0.f;
-        LinkAnimation_Change(play, &player->skelAnime, (void*)0x04002878,
-                             1.f, 0.f, 84.f, ANIMMODE_ONCE, -6.f);
+    if (player->skelAnime.animation != (void*)&gPlayerAnim_form_deku_zora_burn) {
+        if (!(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || player->csAction ||
+            play->transitionTrigger || Player_InCsMode(play))
+            return;
+        LinkAnimation_Change(play, &player->skelAnime,
+            (LinkAnimationHeader*)&gPlayerAnim_form_deku_zora_burn,
+            1.f, 0.f, 84.f, ANIMMODE_ONCE, -6.f);
+    } else if (player->skelAnime.curFrame >= 83.f && !play->transitionTrigger) {
+        gSaveContext.respawn[RESPAWN_MODE_DOWN].tempSwitchFlags = play->actorCtx.flags.tempSwch;
+        gSaveContext.respawn[RESPAWN_MODE_DOWN].tempCollectFlags = play->actorCtx.flags.tempCollect;
+        gSaveContext.respawnFlag = 1;
+        play->nextEntrance = gSaveContext.respawn[RESPAWN_MODE_DOWN].entrance;
+        play->transitionType = TRANS_TYPE_FADE_BLACK;
+        play->transitionTrigger = TRANS_TRIGGER_START;
     }
-    int burning = 0;
-    for (unsigned i = 0; i < ARRAY_COUNT(player->flameTimers); ++i) {
-        unsigned timer = player->flameTimers[i];
-        if (timer) {
-            f32 intensity = CLAMP(((int)timer - 25) * 0.02f, 0.f, 1.f);
-            EffectSsFireTail_SpawnFlameOnPlayer(play, MIN(timer, 20) * 0.01f, i, intensity);
-            burning = 1;
-        }
-    }
-    if (burning) {
-        Player_PlaySfx(player, NA_SE_EV_TORCH - SFX_FLAG);
-        if ((play->gameplayFrames & 3) == 0)
-            ((s32 (*)(PlayState*, s32))OverlayAddr(0x80850fa0))(play, -1);
-    } else {
-        player->isBurning = 0;
-    }
+    player->invincibilityTimer = 20;
+    for (unsigned i = 0; i < ARRAY_COUNT(player->flameTimers); ++i)
+        EffectSsFireTail_SpawnFlameOnPlayer(play, 0.2f, i, 0.3f);
+    player->speedXZ = player->actor.speed = 0.f;
 }
 
 void Form_GetItemCamera(Camera* camera, f32* playerHeight)
@@ -274,6 +264,12 @@ static void dekuLedgePose(FormCombatActor* combat, PlayState* play, Player* play
 
 int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player)
 {
+    if (player->isBurning &&
+        player->skelAnime.animation == (void*)&gPlayerAnim_form_deku_zora_burn)
+    {
+        LinkAnimation_Update(play, &player->skelAnime);
+        return 1;
+    }
     if (combat->action == FORM_ACTION_WATER_FAIL && OotPlayerForm() == ITEM_OOT_FORM_GORON) {
         LinkAnimation_Update(play, &player->skelAnime);
         return 1;

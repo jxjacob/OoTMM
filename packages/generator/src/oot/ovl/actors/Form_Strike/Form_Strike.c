@@ -2018,6 +2018,19 @@ static void combatInput(Actor* actor, PlayState* play, Player* p, Input* input)
 static void afterPlayerUpdate(FormCombatActor* combat, PlayState* play, Player* p)
 {
     FormStrike* this = (FormStrike*)combat;
+    u8 form = OotPlayerForm();
+    if ((form == ITEM_OOT_FORM_DEKU || form == ITEM_OOT_FORM_ZORA) &&
+        !(p->stateFlags1 & PLAYER_STATE1_DEAD) && !p->isBurning &&
+        (p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && p->actor.floorPoly)
+    {
+        s32 floorType = SurfaceType_GetFloorType(&play->colCtx, p->actor.floorPoly, p->actor.floorBgId);
+        if (floorType == FLOOR_TYPE_2 || floorType == FLOOR_TYPE_3 ||
+            SurfaceType_GetMaterial(&play->colCtx, p->actor.floorPoly, p->actor.floorBgId) == 7)
+        {
+            memset(p->flameTimers, 40, sizeof(p->flameTimers));
+            p->isBurning = 1;
+        }
+    }
     combat->interrupted = 0;
     combat->poseUpperBody = 0;
     if (combat->action == FORM_ACTION_WATER_FAIL && this->form == OotPlayerForm() &&

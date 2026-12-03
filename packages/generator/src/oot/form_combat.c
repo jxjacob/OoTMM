@@ -21,10 +21,14 @@ s32 OotForm_FloorDamageType(s32 floorType, Player* player, PlayState* play)
 static void formBodyBurn(PlayState* play, Player* player)
 {
     u8 form = player->actor.id == ACTOR_PLAYER ? OotPlayerForm() : ITEM_NONE;
-    if ((form == ITEM_OOT_FORM_DEKU || form == ITEM_OOT_FORM_ZORA) && gFormUpdateBodyBurn)
-        gFormUpdateBodyBurn(play, player);
-    else
-        ((void (*)(PlayState*, Player*))OverlayAddr(0x80846d90))(play, player);
+    if (player->actor.id == ACTOR_PLAYER &&
+        (form == ITEM_OOT_FORM_DEKU || form == ITEM_OOT_FORM_ZORA))
+    {
+        if (gFormUpdateBodyBurn)
+            gFormUpdateBodyBurn(play, player);
+        return;
+    }
+    ((void (*)(PlayState*, Player*))OverlayAddr(0x80846d90))(play, player);
 }
 PATCH_CALL(0x80847200, formBodyBurn);
 int (*gFormDrawHud)(PlayState*);
