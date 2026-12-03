@@ -278,9 +278,10 @@ void Form_DrawZoraFins(FormCombatActor* combat, PlayState* play, Player* player,
     f32 large;
     if (pose == &gPlayerAnim_pz_waterroll)
         large = CLAMP(frame / 34.f, 0.f, 0.5f);
-    else if (pose == &gPlayerAnim_pz_swimtowait)
-        large = (combat->swimState ? combat->swimState->finScale : 0.5f) * CLAMP((9.f - frame) * 0.25f, 0.f, 1.f);
-    else if (pose == &gPlayerAnim_pz_fishswim)
+    else if (pose == &gPlayerAnim_pz_swimtowait) {
+        f32 lastScale = combat->swimState ? combat->swimState->finScale : 0.5f;
+        large = (s16)(lastScale * 100.f) * 0.01f * CLAMP((9.f - frame) * 0.25f, 0.f, 1.f);
+    } else if (pose == &gPlayerAnim_pz_fishswim)
         large = combat->swimState ? combat->swimState->finScale : 0.5f;
     else
         return;

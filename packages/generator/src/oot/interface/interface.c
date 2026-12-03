@@ -237,6 +237,8 @@ void Interface_UpdateButtonsPart2Wrapper(PlayState* play)
         case ITEM_OOT_FORM_GORON:
         case ITEM_OOT_FORM_ZORA:
         case ITEM_OOT_FORM_FIERCE_DEITY:
+            *ptr = ITEM_OOT_BOMB;
+            break;
         case ITEM_OOT_MASK_BLAST:
         case ITEM_OOT_MASK_KAMARO:
         case ITEM_OOT_MASK_STONE:

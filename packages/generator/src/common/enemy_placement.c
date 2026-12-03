@@ -2123,7 +2123,21 @@ static EnemyPlacement sAllocationRetryPlacement;
 static ActorEntry* sAllocationRetryList;
 static EnemyRoom sRooms[32];
 #if defined(GAME_OOT)
-static EnemyEncounter sEncounters[224];
+static EnemyEncounter (*sEncounterStorage)[224];
+#define sEncounters (*sEncounterStorage)
+
+extern void Fault_AddHungupAndCrashImpl(const char*, const char*);
+
+void comboEnemyEncounterInit(void)
+{
+    sEncounterStorage = malloc(sizeof(sEncounters));
+    if (!sEncounterStorage)
+    {
+        Fault_AddHungupAndCrashImpl("Enemy encounters", "Out of memory");
+        for (;;) {}
+    }
+    memset(sEncounterStorage, 0, sizeof(sEncounters));
+}
 #else
 static EnemyEncounter sEncounters[256];
 #endif

@@ -185,6 +185,14 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
         return;
     }
     int grounded = !!(actor->bgCheckFlags & BGCHECKFLAG_GROUND);
+    if (!state->curlFrame && !state->rolling && (input->press.button & A_BUTTON) &&
+        (actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
+        actor->wallBgId != BGCHECK_SCENE)
+    {
+        DynaPolyActor* wall = DynaPoly_GetActor(&play->colCtx, actor->wallBgId);
+        if (wall && wall->actor.id == ACTOR_BG_HEAVY_BLOCK)
+            return;
+    }
     int heldA = !!(input->cur.button & A_BUTTON);
     int curl = (heldA || state->spikes || (state->curlFrame && !state->rolling)) &&
         (state->curlFrame || grounded) && !(state->rolling && sChargedBonk && actor->velocity.y < 0.f);

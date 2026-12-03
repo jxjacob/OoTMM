@@ -85,7 +85,7 @@ static int formAllowed(PlayState* play, u8 item)
         play->sceneId == SCE_OOT_GANON_BATTLE_ARENA;
 }
 
-static void setForm(PlayState* play, Player* player, u8 item)
+void OotForm_SetNow(PlayState* play, Player* player, u8 item)
 {
     if (gOotMovementCamera) {
         if (gOotMovementCamera == GET_ACTIVE_CAM(play))
@@ -212,20 +212,24 @@ void OotForm_Init(PlayState* play, Player* player)
     sAnimation = NULL;
     sRollShadowDraw = NULL;
     if (gCustomSave.playerForm)
-        setForm(play, player, formAllowed(play, item) ? item : ITEM_NONE);
+        OotForm_SetNow(play, player, formAllowed(play, item) ? item : ITEM_NONE);
 }
 
 void OotForm_Use(PlayState* play, Player* player, u8 item)
 {
     u8 current = OotPlayerForm();
+    int zoraWaterMask = item == ITEM_OOT_FORM_ZORA &&
+        (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER);
     const u32 blockedActions = PLAYER_STATE1_DEAD | PLAYER_STATE1_CHARGING_SPIN_ATTACK |
         PLAYER_STATE1_13 | PLAYER_STATE1_14 | PLAYER_STATE1_18 | PLAYER_STATE1_19 |
         PLAYER_STATE1_20 | PLAYER_STATE1_21 | PLAYER_STATE1_SHIELDING | PLAYER_ACTOR_STATE_CUTSCENE_FROZEN;
     if (sTransformFrame || sFastHold || sFlash || sRecovery || !player->actor.draw ||
         player->rideActor || player->csAction || Player_InCsMode(play) || play->transitionTrigger ||
         (player->stateFlags2 & (PLAYER_STATE2_CRAWLING | PLAYER_STATE2_USING_OCARINA)) ||
-        (player->stateFlags1 & (blockedActions | PLAYER_STATE1_ACTOR_CARRY | PLAYER_ACTOR_STATE_GET_ITEM |
-                                PLAYER_ACTOR_STATE_TRANSITION | PLAYER_STATE1_TALKING)) ||
+        (player->stateFlags1 & ((blockedActions & ~(zoraWaterMask ?
+            (PLAYER_STATE1_18 | PLAYER_STATE1_19) : 0u)) |
+            PLAYER_STATE1_ACTOR_CARRY | PLAYER_ACTOR_STATE_GET_ITEM |
+            PLAYER_ACTOR_STATE_TRANSITION | PLAYER_STATE1_TALKING)) ||
         sGoronRoll.curlFrame || OotForm_IsClimbing(player) ||
         OotForm_CombatAction(play) == FORM_ACTION_WATER_FAIL ||
         play->activeCamId != CAM_ID_MAIN || !formAllowed(play, item))
@@ -259,7 +263,7 @@ void OotForm_Use(PlayState* play, Player* player, u8 item)
     OotForm_UpdateCombat(play, player, NULL);
     if (fast)
     {
-        setForm(play, player, target);
+        OotForm_SetNow(play, player, target);
         sFastHold = 3;
         player->actor.velocity = (Vec3f){0};
         player->pushedSpeed = player->speedXZ = player->actor.speed = 0.f;
@@ -277,7 +281,6 @@ void OotForm_Use(PlayState* play, Player* player, u8 item)
     sSkipRecovery = 0;
     sTransformFrame = 1;
     player->speedXZ = 0.f;
-    player->actor.shape.rot.y = Camera_GetCamDirYaw(play->cameraPtrs[CAM_ID_MAIN]) + 0x8000;
 }
 
 int OotForm_CutsceneFrame(void)
@@ -339,7 +342,7 @@ static void transform(PlayState* play, Player* player, Input* input)
         {
             if (sTarget != ITEM_NONE)
                 gCustomSave.transformationsSeen |= 1 << (sTarget - ITEM_OOT_FORM_DEKU);
-            setForm(play, player, sTarget);
+            OotForm_SetNow(play, player, sTarget);
             sRecovery = 1;
             sTransformFrame = 0;
         }
@@ -406,11 +409,26 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
             sRecovery = 0;
         return;
     }
+    if ((item == ITEM_NONE || item == ITEM_OOT_FORM_ZORA) &&
+        (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER)) {
+        static const u16 kZoraMaskButtons[] = { L_CBUTTONS, D_CBUTTONS, R_CBUTTONS };
+        for (int i = 0; i < 3; ++i) {
+            if ((input->press.button & kZoraMaskButtons[i]) &&
+                gSave.info.equips.buttonItems[i + 1] == ITEM_OOT_FORM_ZORA) {
+                OotForm_Use(play, player, ITEM_OOT_FORM_ZORA);
+                if (sTransformFrame || sFastHold) {
+                    memset(input, 0, sizeof(*input));
+                    return;
+                }
+                break;
+            }
+        }
+    }
     if (item == ITEM_NONE)
         return;
     if (!formAllowed(play, item))
     {
-        setForm(play, player, ITEM_NONE);
+        OotForm_SetNow(play, player, ITEM_NONE);
         return;
     }
     if (player->csAction || player->rideActor || OotForm_IsClimbing(player) ||
@@ -622,7 +640,21 @@ static void formPostLimb(PlayState* play, int limb, Gfx** dl, Vec3s* rot, Actor*
     if (limb == PLAYER_LIMB_HEAD)
         Matrix_MultVec3f(&focusOffset, &actor->focus.pos);
     if (limb == PLAYER_LIMB_L_HAND)
+    {
         Matrix_MultVec3f(&origin, &player->leftHandPos);
+        if (OotPlayerForm() == ITEM_OOT_FORM_GORON &&
+            (u32)player->skelAnime.animation == 0x04002f98)
+        {
+            Actor* held = player->heldActor;
+            Vec3s handRot;
+            Matrix_MtxFToYXZRotS(Matrix_GetCurrent(), &handRot, 0);
+            if (!held)
+                player->unk_3BC = handRot;
+            else if (held->id == ACTOR_BG_HEAVY_BLOCK && held->parent == actor &&
+                     (held->flags & ACTOR_FLAG_CARRY_X_ROT_INFLUENCE))
+                held->world.rot.x = held->shape.rot.x = handRot.x - player->unk_3BC.x;
+        }
+    }
     if (limb == PLAYER_LIMB_R_HAND &&
         (player->drawGiId || (player->heldActor && player->heldActor->parent == actor)))
     {

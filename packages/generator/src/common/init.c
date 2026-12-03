@@ -15,6 +15,7 @@ void initHeap(void);
 void comboAnimationDmaInit(void);
 #if defined(GAME_OOT)
 void comboCollisionCapacityInit(void);
+void comboEnemyEncounterInit(void);
 #endif
 void AudioCustom_Init(void);
 void comboInitObjects(void);
@@ -28,6 +29,7 @@ void comboInit(void)
     comboAnimationDmaInit();
 #if defined(GAME_OOT)
     comboCollisionCapacityInit();
+    comboEnemyEncounterInit();
 #endif
     AudioCustom_Init();
     Context_Init();

@@ -29,6 +29,7 @@ void Form_ZoraMeleeTrail(PlayState* play, Vec3f* tip, Vec3f* base);
 typedef struct {
     FormCombatActor base;
     ColliderCylinder attack;
+    ColliderCylinder barrier;
     ColliderQuad blade[2];
     WeaponInfo sweep[3];
     Vec3f punchBase;
@@ -128,6 +129,28 @@ static ColliderCylinderInit sHitbox = {
     { ELEM_MATERIAL_UNK2, { DMG_DEKU_STICK, 0, 1 }, { 0, 0, 0 }, ATELEM_ON, ACELEM_NONE, OCELEM_NONE },
     { 20, 34, 0, { 0, 0, 0 } },
 };
+
+/* MM uses its shield cylinder as an AT-only Zora barrier: 50 radius,
+ * 80 height, 2 base damage. OoT's light-magic bit is already translated
+ * to MM's Zora barrier bit for imported MM enemies. Keep this collider
+ * separate from the shared melee cylinder (including during fade-out). */
+static ColliderCylinderInit sBarrierHitbox = {
+    { COL_MATERIAL_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_TYPE_PLAYER, COLSHAPE_CYLINDER },
+    { ELEM_MATERIAL_UNK2, { DMG_MAGIC_LIGHT, 0, 2 }, { 0, 0, 0 }, ATELEM_ON, ACELEM_NONE, OCELEM_NONE },
+    { 50, 80, 0, { 0, 0, 0 } },
+};
+
+static void registerZoraBarrier(FormStrike* this, PlayState* play, Player* p)
+{
+    /* Match MM's cylinder center using the last drawn feet/head and the
+     * player's movement this update, even in the horizontal swim pose. */
+    f32 feet = (p->bodyPartsPos[PLAYER_BODYPART_L_FOOT].y + p->bodyPartsPos[PLAYER_BODYPART_R_FOOT].y) * 0.5f;
+    f32 head = p->bodyPartsPos[PLAYER_BODYPART_HEAD].y + 10.f;
+    f32 deltaY = p->actor.world.pos.y - p->actor.prevPos.y;
+    this->barrier.dim.yShift = (feet + head) * 0.5f + deltaY - 40.f - p->actor.world.pos.y;
+    Collider_UpdateCylinder(&p->actor, &this->barrier);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &this->barrier.base);
+}
 
 static Actor* findItemAction(PlayState* play, s16 id, s16 params)
 {
@@ -621,6 +644,20 @@ static void flower(FormStrike* this, PlayState* play, Player* p, Input* input)
         comboEnemySfxActor(a, 0x09a0);
 }
 
+static int dekuWaterIsDeep(PlayState* play, Player* p)
+{
+    Actor* actor = &p->actor;
+    if (actor->depthInWater <= 0.f)
+        return 0;
+    f32 surfaceY = actor->world.pos.y + actor->depthInWater;
+    Vec3f probe = { actor->world.pos.x, surfaceY + 30.f, actor->world.pos.z };
+    CollisionPoly* floorPoly = NULL;
+    s32 floorBgId;
+    f32 floorY = BgCheck_EntityRaycastDown4(&play->colCtx, &floorPoly, &floorBgId, actor, &probe);
+    return !floorPoly || floorY > surfaceY ||
+        surfaceY - floorY > ((f32*)p->ageProperties)[0x2c / sizeof(f32)];
+}
+
 int Form_RunDekuFlower(FormCombatActor* combat, PlayState* play, Player* p)
 {
     FormStrike* this = (FormStrike*)combat;
@@ -658,9 +695,8 @@ int Form_RunDekuFlower(FormCombatActor* combat, PlayState* play, Player* p)
         return 1;
     flower(this, play, p, &this->flowerInput);
     Actor* a = &p->actor;
-    if (combat->action != FORM_ACTION_BURROW && a->velocity.y < 0.f && a->depthInWater > 0.f &&
-        ((f32*)p->ageProperties)[0x2c / sizeof(f32)] - a->depthInWater < a->world.pos.y - a->floorHeight &&
-        gOotFormRemainingHops && gSave.info.playerData.health &&
+    if (combat->action != FORM_ACTION_BURROW && a->velocity.y < 0.f &&
+        dekuWaterIsDeep(play, p) && gOotFormRemainingHops && gSave.info.playerData.health &&
         (!p->talkActor || !(p->talkActor->flags & ACTOR_FLAG_TALK_OFFER_AUTO_ACCEPTED))) {
         combat->waterHop(&combat->actor, play, p, &gOotFormRemainingHops);
         return 1;
@@ -2060,6 +2096,8 @@ static void afterPlayerUpdate(FormCombatActor* combat, PlayState* play, Player* 
         combat->waterPose = NULL;
         return;
     }
+    if (form == ITEM_OOT_FORM_ZORA && combat->barrierAlpha)
+        registerZoraBarrier(this, play, p);
     if (this->form == ITEM_OOT_FORM_ZORA && p->heldItemAction != PLAYER_IA_NONE)
         combat->zoraFinArmed = 0;
     if (this->form == ITEM_OOT_FORM_ZORA &&
@@ -2828,10 +2866,21 @@ static void waterHop(Actor* actor, PlayState* play, Player* p, u8* hops)
             link->shape.rot.y = p->yaw;
         }
     }
-    if (this->base.action == FORM_ACTION_WATER_FAIL ||
-        (link->depthInWater > ((f32*)p->ageProperties)[0x2c / sizeof(f32)] &&
-         (this->form == ITEM_OOT_FORM_GORON || !*hops)))
-    {
+    if (this->base.action == FORM_ACTION_WATER_FAIL) {
+        waterFailure(this, play, p);
+        return;
+    }
+    if (this->form == ITEM_OOT_FORM_DEKU && link->depthInWater > 0.f &&
+        !dekuWaterIsDeep(play, p)) {
+        if (link->bgCheckFlags & BGCHECKFLAG_GROUND) {
+            *hops = 5;
+            gOotFormWaterHopActive = 0;
+            this->base.waterPose = NULL;
+        }
+        return;
+    }
+    if (link->depthInWater > ((f32*)p->ageProperties)[0x2c / sizeof(f32)] &&
+        (this->form == ITEM_OOT_FORM_GORON || !*hops)) {
         waterFailure(this, play, p);
         return;
     }
@@ -2898,7 +2947,8 @@ static int waterOwnsAction(FormCombatActor* combat, PlayState* play, Player* p)
         p->state3 |= PLAYER_STATE3_2;
         return 1;
     }
-    if (form == ITEM_OOT_FORM_DEKU && (failing || p->actor.depthInWater > threshold)) {
+    if (form == ITEM_OOT_FORM_DEKU &&
+        (failing || (p->actor.depthInWater > threshold && dekuWaterIsDeep(play, p)))) {
         if (!failing && gOotFormRemainingHops) {
             waterHop(&combat->actor, play, p, &gOotFormRemainingHops);
         } else {
@@ -3078,6 +3128,8 @@ static void Strike_Init(FormStrike* this, PlayState* play)
     this->form = OotPlayerForm();
     Collider_InitCylinder(play, &this->attack);
     Collider_SetCylinder(play, &this->attack, &this->base.actor, &sHitbox);
+    Collider_InitCylinder(play, &this->barrier);
+    Collider_SetCylinder(play, &this->barrier, &this->base.actor, &sBarrierHitbox);
 }
 
 static void Strike_Update(FormStrike* this, PlayState* play)
@@ -3132,6 +3184,7 @@ static void Strike_Destroy(FormStrike* this, PlayState* play)
     gFormUpdateHud = NULL;
     for (int i = 0; i < 2; ++i) Collider_DestroyQuad(play, &this->blade[i]);
     Collider_DestroyCylinder(play, &this->attack);
+    Collider_DestroyCylinder(play, &this->barrier);
 }
 
 static void Strike_Draw(FormStrike* this, PlayState* play)

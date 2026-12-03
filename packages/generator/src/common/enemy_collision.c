@@ -927,6 +927,56 @@ float comboEnemySourceMmDamage(Collider* ac, Actor* attacker, ColliderElement* a
 }
 #endif
 
+static int enemyZoraAquaticDamageEntry(Actor* target, Actor* attacker, ColliderElement* attack)
+{
+    if (!target || !attacker || !attack)
+        return -1;
+
+    u32 flags = attack->atDmgInfo.dmgFlags;
+#if defined(GAME_OOT)
+    int fin = attacker->id == ACTOR_OOT_ZORA_FIN && flags == DMG_BOOMERANG;
+    int barrier = attacker->id == ACTOR_OOT_FORM_STRIKE && flags == DMG_MAGIC_LIGHT;
+    switch (target->id)
+    {
+    case ACTOR_EN_EIYER:
+    case ACTOR_EN_WEIYER:
+        return (fin || barrier) ? 0x02 : -1;
+    case ACTOR_EN_NY:
+        return (fin || barrier) ? 0xf2 : -1;
+    case ACTOR_EN_SB:
+        return fin ? 0xf2 : -1;
+    }
+#else
+    int fin = attacker->id == ACTOR_EN_BOOM && flags == DMG_ZORA_BOOMERANG;
+    int barrier = attacker->id == ACTOR_PLAYER && flags == DMG_ZORA_BARRIER;
+    switch (target->id)
+    {
+    case FOREIGN_ENEMY_ACTOR_BASE + 0x003a:
+    case FOREIGN_ENEMY_ACTOR_BASE + 0x018c:
+        return (fin || barrier) ? 0x02 : -1;
+    case FOREIGN_ENEMY_ACTOR_BASE + 0x00ec:
+        return (fin || barrier) ? 0xf2 : -1;
+    }
+#endif
+    return -1;
+}
+
+static int enemyApplyZoraAquaticDamage(Collider* col, ColliderElement* elem)
+{
+    if (!col || !col->actor || !elem || !(col->acFlags & AC_HIT) ||
+        !(elem->acElemFlags & ACELEM_HIT) || (elem->acElemFlags & ACELEM_NO_DAMAGE) ||
+        !elem->acHit || !elem->acHitElem)
+        return 0;
+
+    int entry = enemyZoraAquaticDamageEntry(col->actor, elem->acHit->actor, elem->acHitElem);
+    if (entry < 0)
+        return 0;
+    col->actor->colChkInfo.damageEffect = entry >> 4;
+    if (!(col->acFlags & AC_HARD))
+        col->actor->colChkInfo.damage += entry & 15;
+    return 1;
+}
+
 int comboEnemyApplySourceDamage(Collider* col, ColliderElement* elem)
 {
     DamageTable* table;
@@ -938,6 +988,8 @@ int comboEnemyApplySourceDamage(Collider* col, ColliderElement* elem)
 #if defined(GAME_OOT)
     float finalDamage = 0.0f;
 #endif
+    if (enemyApplyZoraAquaticDamage(col, elem))
+        return 1;
     if (!col || !comboEnemyUsesSourceDamage(col->actor))
         return 0;
     if (!elem || !(col->acFlags & AC_HIT) || !(elem->acElemFlags & ACELEM_HIT) ||

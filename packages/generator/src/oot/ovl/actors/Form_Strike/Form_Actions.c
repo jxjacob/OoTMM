@@ -117,6 +117,12 @@ const ComboImportedPlayerAnimationHeader* Form_SelectPose(FormCombatActor* comba
     const ComboImportedPlayerAnimationHeader* anim = NULL;
     unsigned frame;
 
+    /* The native Gold Gauntlets animation drives the pillar's hand rotation. */
+    if (item == ITEM_OOT_FORM_GORON &&
+        ((u32)player->skelAnime.animation == 0x04002f98 ||
+         (u32)player->skelAnime.animation == 0x04002fa0))
+        return NULL;
+
     if ((u32)player->skelAnime.animation == 0x04002780 || (u32)player->skelAnime.animation == 0x04002788)
     {
         if (item == ITEM_OOT_FORM_DEKU)
@@ -262,6 +268,32 @@ static void dekuLedgePose(FormCombatActor* combat, PlayState* play, Player* play
     }
 }
 
+static int zoraLadderTopExit(PlayState* play, Player* player)
+{
+    Actor* actor = &player->actor;
+    if (player->av1.actionVar1 != 0 || player->av2.actionVar2 < 0 ||
+        player->av2.actionVar2 > 1 ||
+        !(actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) ||
+        play->state.input[0].rel.stick_y <= 0)
+        return 0;
+
+    const f32* age = player->ageProperties;
+    f32 ahead = age[0x3c / sizeof(f32)] + 10.f;
+    Vec3f probe = actor->world.pos;
+    probe.x += ahead * Math_SinS(actor->shape.rot.y);
+    probe.y += age[0x40 / sizeof(f32)];
+    probe.z += ahead * Math_CosS(actor->shape.rot.y);
+    CollisionPoly* poly = NULL;
+    s32 bgId;
+    f32 top = BgCheck_EntityRaycastDown4(&play->colCtx, &poly, &bgId, actor, &probe);
+    f32 rise = top - actor->world.pos.y;
+    if (!poly || rise <= 0.f || rise > 45.f)
+        return 0;
+    void* endAnim = *(void**)((u8*)player->ageProperties + 0xcc + player->av2.actionVar2 * 4);
+    ((void (*)(Player*, void*, PlayState*))OverlayAddr(0x8083d0ec))(player, endAnim, play);
+    return 1;
+}
+
 int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* player)
 {
     if (player->isBurning &&
@@ -279,6 +311,17 @@ int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player* playe
     if (Form_RunZoraAction(combat, play, player))
         return 1;
     u8 form = OotPlayerForm();
+    if (form == ITEM_OOT_FORM_ZORA &&
+        player->actionFunc == OverlayAddr(0x80849fa4)) {
+        if (zoraLadderTopExit(play, player))
+            return 1;
+        Vec3f* ladderProbe = OverlayAddr(0x80852744);
+        f32 oldReach = ladderProbe->z;
+        ladderProbe->z = ((f32*)player->ageProperties)[0x3c / sizeof(f32)] + 10.f;
+        ((void (*)(Player*, PlayState*))player->actionFunc)(player, play);
+        ladderProbe->z = oldReach;
+        return 1;
+    }
     if (form == ITEM_OOT_FORM_DEKU && (Form_RunDekuSpin(combat, play, player) || Form_RunDekuFlower(combat, play, player)))
         return 1;
     if (form == ITEM_OOT_FORM_GORON &&

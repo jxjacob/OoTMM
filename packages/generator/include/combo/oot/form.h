@@ -31,6 +31,7 @@ extern OotFormPoseFunc gOotFormCutscenePose;
 extern void (*gOotFormDrawMaskLimb)(PlayState*, int);
 void OotForm_DrawMask(PlayState* play, int limb);
 void OotForm_Use(PlayState* play, Player* player, u8 item);
+void OotForm_SetNow(PlayState* play, Player* player, u8 item);
 void OotForm_Init(PlayState* play, Player* player);
 void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input);
 void OotForm_AfterUpdate(PlayState* play, Player* player);
