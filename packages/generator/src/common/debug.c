@@ -31,10 +31,15 @@
 static const float kScale = 0.75f;
 static const float kScaleInv = 1.0f / kScale;
 
+/* Expose the live debug page to overlay HUDs (0 means menu closed). */
 u8 gDebugMenuOpen;
+#if defined(GAME_OOT)
+/* Draw after the regular debug menu, in its post-HUD display list. */
+void (*gFlowerPlacerDebugDraw)(PlayState*);
+#endif
 static s16 sCursor[3];
 static s16 sScroll[3];
-static u8 sDebugPage;
+#define sDebugPage gDebugMenuOpen
 static Input sInput;
 static const DebugMenuEntry* sMenuWarp;
 static const char* sEnemySpawnStatus;
@@ -155,8 +160,8 @@ static u8 menu(const DebugMenuEntry* entries, s16* cursor, s16* scroll, u32* dat
         entryCount++;
     }
     displayCount = entryCount;
-    if (displayCount > 21)
-        displayCount = 21;
+    if (displayCount > 16)
+        displayCount = 16;
 
     for (int i = 0; i < displayCount; ++i)
     {
@@ -537,7 +542,7 @@ static void DebugHandler_Enemies(int trigger)
         return;
     }
     if (sEnemySpawnStatus)
-        debugDrawStr(2, 22, sEnemySpawnStatus);
+        debugDrawStr(2, 16, sEnemySpawnStatus);
 }
 
 static void DebugHandler_Warp(int trigger)
@@ -1119,6 +1124,10 @@ void Debug_Update(void)
         gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 0);
         CLOSE_DISPS();
         kDebugMenuFuncs[sDebugPage](0);
+#if defined(GAME_OOT)
+        if (gFlowerPlacerDebugDraw)
+            gFlowerPlacerDebugDraw(gPlay);
+#endif
         gSPEndDisplayList(ctx->polyOpa.append++);
 
         opaNew = ctx->polyOpa.append;

@@ -282,7 +282,7 @@ export const SETTINGS = [{
   name: 'Enemy Placement (MM)',
   category: 'enemies',
   type: 'enum',
-  description: 'Choose enemies separately for each placement, or replace all the same enemies in a scene with the same shuffled enemy. (MM has very strict memory requirements whicb requires some more resource heavy areas like Termina Field to always use grouped enemy spawning)',
+  description: 'Choose enemies separately for each placement, or replace all the same enemies in a scene with the same shuffled enemy. (MM has very strict memory requirements which requires some more resource heavy areas like Termina Field to always use grouped enemy spawning)',
   values: [
     { value: 'individual', name: 'Individual', description: 'Choose each spawn separately within the room’s placement and native model budget.' },
     { value: 'grouped', name: 'Grouped', description: 'Choose replacements by shared model bank within each scene, following the standalone MM shuffle.' },

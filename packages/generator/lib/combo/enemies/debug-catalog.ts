@@ -22,6 +22,15 @@ export function installDebugEnemyCatalog(patch: Patchfile) {
       const name = enemy.name.replace(/[^ -~]/g, '').slice(0, 31);
       if (!entries.has(key)) entries.set(key, foreign ? `${enemy.game === 'oot' ? 'OoT' : 'MM'} ${name}` : name);
     }
+    if (game === 'oot') {
+      for (const [params, name] of [
+        [0x200, 'Debug Flower - Pink'],
+        [0x300, 'Debug Flower - Gold'],
+        [0x600, 'Debug Flower - Clear'],
+      ] as const) {
+        entries.set(((0x07b << 16) | params) >>> 0, name);
+      }
+    }
     const counts = new Map<string, number>();
     for (const label of entries.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
     const rows = [...entries].sort((a, b) => a[1].localeCompare(b[1])).map(([key, label]) => ({

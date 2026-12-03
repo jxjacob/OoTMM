@@ -32,10 +32,43 @@ static void Flower_Init(DekuFlower* flower, PlayState* play)
     flower->dyna.bgId = BG_ACTOR_MAX;
     Collider_InitCylinder(play, &flower->collider);
     Collider_SetCylinder(play, &flower->collider, actor, &sFlowerCollider);
-    if (!Config_Flag(CFG_OOT_DEKU_FLOWERS)) {
+    if (!Config_Flag(CFG_OOT_DEKU_FLOWERS) && !(actor->params & 0x200)) {
         Actor_Kill(actor);
         return;
     }
+#if defined(DEBUG)
+    if (actor->params & 0x200) {
+        if (actor->params & 0x400) {
+            for (Actor* other = play->actorCtx.actors[ACTORCAT_BG].first; other; other = other->next) {
+                if (other != actor && other->id == ACTOR_OOT_DEKU_FLOWER && other->update &&
+                    (other->params & 0x200) && other->room == play->roomCtx.curRoom.num)
+                    Actor_Kill(other);
+            }
+            actor->draw = NULL;
+            return;
+        }
+        Player* player = GET_PLAYER(play);
+        if (!player || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || !player->actor.floorPoly) {
+            Actor_Kill(actor);
+            return;
+        }
+        Vec3f pos = player->actor.world.pos;
+        pos.y += 30.f;
+        CollisionPoly* poly = NULL;
+        s32 bgId;
+        f32 y = BgCheck_EntityRaycastDown4(&play->colCtx, &poly, &bgId, &player->actor, &pos);
+        if (!poly || fabsf(y - player->actor.world.pos.y) > 60.f) {
+            Actor_Kill(actor);
+            return;
+        }
+        pos.y = y;
+        actor->world.pos = actor->home.pos = pos;
+        for (Actor* other = play->actorCtx.actors[ACTORCAT_BG].first; other; other = other->next)
+            if (other->id == ACTOR_OOT_DEKU_FLOWER && (other->params & 0x200))
+                other->params &= ~0x800;
+        actor->params |= 0x800;
+    }
+#endif
     Vec3f floorProbe = actor->world.pos;
     floorProbe.y += 10.f;
     s32 floorBgId;
@@ -67,6 +100,12 @@ static void Flower_Destroy(DekuFlower* flower, PlayState* play)
 static void Flower_Update(DekuFlower* flower, PlayState* play)
 {
     Actor* actor = &flower->dyna.actor;
+#if defined(DEBUG)
+    if ((actor->params & 0x600) == 0x600) {
+        Actor_Kill(actor);
+        return;
+    }
+#endif
     if (flower->onTop && actor->floorBgId == BGCHECK_SCENE && actor->floorPoly)
         Environment_ChangeLightSetting(play, SurfaceType_GetLightSetting(&play->colCtx, actor->floorPoly, actor->floorBgId));
     int onTop = GET_PLAYER(play)->actor.floorBgId == flower->dyna.bgId &&
