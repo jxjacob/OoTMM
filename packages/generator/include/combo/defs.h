@@ -7,6 +7,7 @@
 #define COMBO_VROM_CHECKS               0xf0400000
 #define COMBO_VROM_XFLAGS               0xf0500000
 #define COMBO_VROM_ENTRANCES            0xf0800000
+#define COMBO_VROM_OOT_DEKU_FLOWERS     0xf0900000
 #define COMBO_VROM_MUSIC_NAMES          0xf1000000
 #define COMBO_VROM_TITLE_SCREEN_PAL     0xf1100000
 

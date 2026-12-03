@@ -210,10 +210,10 @@ static void goronPoundImpact(FormStrike* this, PlayState* play, Player* p)
     this->timer = this->base.roll->poundHold + 1;
 }
 
-static int skipBodyCollision(FormCombatActor* combat, PlayState* play, Player* p)
+static int skipBodyCollision(FormCombatActor* combat, PlayState* play, Player* p, int overlap)
 {
     FormStrike* this = (FormStrike*)combat;
-    return FORM_MASK == ITEM_OOT_FORM_GORON && combat->action == FORM_ACTION_GORON_POUND &&
+    return !overlap && FORM_MASK == ITEM_OOT_FORM_GORON && combat->action == FORM_ACTION_GORON_POUND &&
         !this->timer && OotForm_GoronRolling() && !(p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
         !(p->stateFlags1 & PLAYER_ACTOR_STATE_WATER) && !combatInterrupted(this, play, p);
 }

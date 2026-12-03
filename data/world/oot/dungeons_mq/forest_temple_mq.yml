@@ -240,10 +240,10 @@
     "Forest Temple West Garden Upper Ledge Hallway": "hookshot_anywhere || climb_anywhere"
     "Forest Temple West Garden Pillar With Items": "hookshot_anywhere || climb_anywhere"
     "Forest Temple Main Lobby": "true"
-    "Forest Temple Gardens Well": "(has_tunic_zora && has_iron_boots) || event(FOREST_MQ_DRAIN_WELL)"
+    "Forest Temple Gardens Well": "underwater_walking || event(FOREST_MQ_DRAIN_WELL)"
     "Forest Temple West Garden Ledge Above Well": "true"
     "Forest Temple West Garden Webbed Alcove": "temp_flag_event(FOREST_MQ_WEST_GARDEN_HIGH_WEB_DESTROY_CHILD, FOREST_MQ_WEST_GARDEN_HIGH_WEB_DESTROY_ADULT) && (can_kill_skulltulas || (is_child && can_use_mask_stone))" # 5% of the time, adult link with stone mask gets knocked down. 95% of the time he gets knocked INTO the alcove.
-    "Forest Temple East Garden Ground Area": "(has_tunic_zora && can_dive_big) || event(FOREST_MQ_DRAIN_WELL)" #Not part of Well region because diving with scale can't get checks.
+    "Forest Temple East Garden Ground Area": "(can_breathe_underwater && can_dive_big) || event(FOREST_MQ_DRAIN_WELL)" #Not part of Well region because diving with scale can't get checks.
   events:
     FOREST_MQ_WEST_GARDEN_HIGH_WEB_DESTROY_CHILD: "is_child && has_fire_arrows" #Maybe another way to destroy web with glitches?
     FOREST_MQ_WEST_GARDEN_HIGH_WEB_DESTROY_ADULT: "is_adult && has_fire_arrows"
@@ -337,8 +337,8 @@
     "Forest Temple East Garden Top Balcony With Chest": "climb_anywhere || can_longshot || (is_adult && can_hookshot && trick(OOT_FOREST_HOOK))"
     "Forest Temple East Garden Hill With Chest": "climb_anywhere || can_longshot || hookshot_anywhere"
     "Forest Temple East Garden Above GS Awning": "climb_anywhere || can_hookshot"
-    "Forest Temple Gardens Well": "(has_tunic_zora && has_iron_boots) || event(FOREST_MQ_DRAIN_WELL)"
-    "Forest Temple West Garden Ground Area": "has_tunic_zora && can_dive_big" #Not part of Well region because diving with scale can't get checks.
+    "Forest Temple Gardens Well": "underwater_walking || event(FOREST_MQ_DRAIN_WELL)"
+    "Forest Temple West Garden Ground Area": "can_breathe_underwater && can_dive_big" #Not part of Well region because diving with scale can't get checks.
   locations:
     "MQ Forest Temple GS East Garden": "gs && can_collect_distance"
   events:

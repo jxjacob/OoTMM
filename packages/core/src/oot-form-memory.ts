@@ -1,3 +1,4 @@
+import { OOT_DEKU_FLOWERS } from '@ootmm/data';
 import { OOT_GAMEPLAY_MEMORY } from './oot-gameplay-memory-data';
 import type { Settings } from './settings';
 
@@ -5,9 +6,9 @@ export type OotFormOptions = Partial<Pick<Settings,
   'games' | 'dekuMaskOot' | 'goronMaskOot' | 'zoraMaskOot' | 'fierceDeityMaskOot' | 'fastMasks'>>;
 
 export const OOT_FORM_BANKS = [
-  { name: 'Deku', bytes: 61328 },
-  { name: 'Goron', bytes: 47824 },
-  { name: 'Zora', bytes: 64816 },
+  { name: 'Deku', bytes: 62256 },
+  { name: 'Goron', bytes: 47840 },
+  { name: 'Zora', bytes: 64848 },
   { name: 'Fierce_Deity', bytes: 20272 },
 ] as const;
 
@@ -36,7 +37,7 @@ export function ootFormMemory(options: OotFormOptions, rooms: 1 | 2) {
   const [deku, goron, zora, deity] = enabled;
   const bankBytes = Math.max(...OOT_FORM_BANKS.map((bank, i) => enabled[i] ? bank.bytes : 0));
   const sharedBytes = bankBytes ? 0x260 : 0;
-  const flowers = deku && options.dekuMaskOot === 'flowers' ? 4 * rooms : 0;
+  const flowers = deku && options.dekuMaskOot === 'flowers' ? Math.max(4, OOT_DEKU_FLOWERS.maxPerRoom) * rooms : 0;
   const counts = [bankBytes ? 1 : 0, bankBytes && !options.fastMasks ? 1 : 0, deku ? 6 : 0,
     flowers ? 2 : 0, goron ? 4 : 0, zora ? 2 : 0, deity ? 4 : 0, flowers];
   const charge = (size: number) => size ? Math.ceil(size / 16) * 16 + 48 : 0;

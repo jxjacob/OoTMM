@@ -93,7 +93,7 @@ typedef struct FormCombatActor {
     f32 zoraFinFrame;
     SkelAnime rootMotion;
     void (*afterPoundMove)(Actor*, PlayState*, Player*);
-    int (*skipBodyCollision)(struct FormCombatActor*, PlayState*, Player*);
+    int (*skipBodyCollision)(struct FormCombatActor*, PlayState*, Player*, int overlap);
     void (*drawAttack)(Actor*, PlayState*, Player*, int);
     void (*drawBarrier)(struct FormCombatActor*, PlayState*, u8*, u32, int);
     void (*waterHop)(Actor*, PlayState*, Player*, u8*);
@@ -149,6 +149,8 @@ extern void* gFormHudALabel;
 FormCombatActor* OotForm_CombatActor(PlayState* play);
 FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player);
 u8 OotForm_CombatAction(PlayState* play);
+extern void (*gFormPlayerBgCheck)(PlayState*, Actor*, f32, f32, f32, u32);
+extern void (*gFormPlayerMove)(Actor*);
 void comboEnemySfxActor(Actor* actor, u16 sfx);
 void comboEnemySfxFlagged(Actor* actor, u16 sfx);
 enum { FORM_BUBBLE_AIM_NONE, FORM_BUBBLE_AIM_FREE, FORM_BUBBLE_AIM_PARALLEL, FORM_BUBBLE_AIM_ACTOR };

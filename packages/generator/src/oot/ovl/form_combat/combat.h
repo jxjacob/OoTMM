@@ -100,6 +100,14 @@ typedef struct {
     u8 waterReturnFrames;
 } FormStrike;
 
+static inline DynaPolyActor* dekuFlowerForEntry(PlayState* play, Player* p)
+{
+    if (!p->actor.floorPoly || !(p->actor.floorPoly->flags_vIB & 0x4000))
+        return NULL;
+    DynaPolyActor* floor = DynaPoly_GetActor(&play->colCtx, p->actor.floorBgId);
+    return floor && floor->actor.id == ACTOR_OOT_DEKU_FLOWER ? floor : NULL;
+}
+
 s32 Magic_Decrement(void);
 
 void Magic_FlashMeterBorder(void);

@@ -602,29 +602,42 @@ static s32 Player_FormUpperGuard(PlayState* play, Player* player)
 }
 PATCH_FUNC(0x808327b4, Player_FormUpperGuard);
 
-static int Player_FormSkipsBodyCollision(PlayState* play, Collider* collider)
+static void Player_FormBgCheck(PlayState* play, Actor* actor, f32 wallHeight, f32 wallRadius,
+                               f32 ceilingHeight, u32 flags)
+{
+    gFormPlayerBgCheck(play, actor, wallHeight, wallRadius, ceilingHeight, flags);
+}
+PATCH_CALL(0x80845e28, Player_FormBgCheck);
+
+typedef s32 (*RegisterCollider)(PlayState*, CollisionCheckContext*, Collider*);
+
+static s32 Player_FormSetBody(PlayState* play, CollisionCheckContext* ctx, Collider* collider, RegisterCollider reg)
 {
     Player* player = GET_PLAYER(play);
-    if (collider != &player->cylinder.base || OotPlayerForm() != ITEM_OOT_FORM_GORON)
-        return 0;
-    FormCombatActor* combat = OotForm_CombatActor(play);
-    return combat && combat->actor.update && combat->skipBodyCollision &&
-        combat->skipBodyCollision(combat, play, player);
+    if (collider == &player->cylinder.base && OotPlayerForm() != ITEM_NONE) {
+        FormCombatActor* combat = OotForm_CombatActor(play);
+        if (combat && combat->skipBodyCollision &&
+            combat->skipBodyCollision(combat, play, player, reg == CollisionCheck_SetOC))
+            return -1;
+    }
+    return reg(play, ctx, collider);
 }
+
+static s32 Player_FormSetBodyOC(PlayState* play, CollisionCheckContext* ctx, Collider* collider)
+{
+    return Player_FormSetBody(play, ctx, collider, CollisionCheck_SetOC);
+}
+PATCH_CALL(0x80847ec0, Player_FormSetBodyOC);
 
 static s32 Player_FormSetBodyAC(PlayState* play, CollisionCheckContext* ctx, Collider* collider)
 {
-    if (Player_FormSkipsBodyCollision(play, collider))
-        return -1;
-    return CollisionCheck_SetAC(play, ctx, collider);
+    return Player_FormSetBody(play, ctx, collider, CollisionCheck_SetAC);
 }
 PATCH_CALL(0x80847efc, Player_FormSetBodyAC);
 
 static s32 Player_FormSetBodyAT(PlayState* play, CollisionCheckContext* ctx, Collider* collider)
 {
-    if (Player_FormSkipsBodyCollision(play, collider))
-        return -1;
-    return CollisionCheck_SetAT(play, ctx, collider);
+    return Player_FormSetBody(play, ctx, collider, CollisionCheck_SetAT);
 }
 PATCH_CALL(0x80847f18, Player_FormSetBodyAT);
 

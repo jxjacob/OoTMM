@@ -464,6 +464,7 @@ static void Play_LoadRoom_Hook(PlayState* play, void* unk)
     void (*callback)(PlayState*, void*);
     callback = (void*)0x800817a0;
     callback(play, unk);
+    Play_SpawnDekuFlowers(play, play->roomCtx.curRoom.num);
 }
 
 PATCH_CALL(0x80080c00, Play_LoadRoom_Hook);

@@ -97,7 +97,7 @@ int OotForm_CanSpawn(PlayState* play, s16 id, u16 params)
         if (id == ACTOR_OOT_DEKU_FLOWER) {
             int count = 0;
             for (Actor* flower = play->actorCtx.actors[ACTORCAT_BG].first; flower; flower = flower->next) {
-                if (flower->id == id && (flower->room < 0 || flower->room == play->roomCtx.curRoom.num)) {
+                if (flower->id == id && ((s8)flower->room < 0 || flower->room == play->roomCtx.curRoom.num)) {
                     ++count;
                     if ((params & 0x600) == 0x600 && (flower->params & 0x200))
                         Actor_Kill(flower);

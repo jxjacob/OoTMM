@@ -38,13 +38,13 @@
     "Jabu-Jabu Main Elevator Room Lower Switch Alcove Ledge": "can_swim && (is_child || (is_adult && can_dive_small))" #Adult cannot dive to the alcove without a scale. However, can hookshot through Jabu's flesh to the compass chest without bronze scale (only irons, and zora tunic?). Can be added as a glitch.
     "Jabu Jabu Basement Loop to Main Elevator West Side": "event(JABU_MQ_WATER_SPOUTS)"
   events:
-    JABU_MQ_MAIN_ELEVATOR_COMPASS_CHEST_COW_SWITCH: "can_hit_triggers_distance || has_bombchu || can_longshot || (has_iron_boots && can_hookshot)"
+    JABU_MQ_MAIN_ELEVATOR_COMPASS_CHEST_COW_SWITCH: "can_hit_triggers_distance || has_bombchu || can_longshot || can_hookshot_underwater"
   locations:
     "MQ Jabu-Jabu Second Room B1 Chest": "true"
     "MQ Jabu-Jabu Wonder Item Elevator Cow": "can_use_slingshot"
-    "MQ Jabu-Jabu Rupee Bottom": "has_iron_boots" #Any requirement with swimming is better suited for the other region where these checks are.
-    "MQ Jabu-Jabu Rupee Middle": "has_iron_boots" #Any requirement with swimming is better suited for the other region where these checks are.
-    "MQ Jabu-Jabu Rupee Top": "has_iron_boots" #Any requirement with swimming is better suited for the other region where these checks are.
+    "MQ Jabu-Jabu Rupee Bottom": "can_sink" #Any requirement with swimming is better suited for the other region where these checks are.
+    "MQ Jabu-Jabu Rupee Middle": "can_sink" #Any requirement with swimming is better suited for the other region where these checks are.
+    "MQ Jabu-Jabu Rupee Top": "can_sink" #Any requirement with swimming is better suited for the other region where these checks are.
 
 "Jabu-Jabu Main Elevator Room Lower Switch Alcove Ledge":
   dungeon: JJ

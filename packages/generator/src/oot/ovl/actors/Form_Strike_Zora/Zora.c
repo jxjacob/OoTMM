@@ -69,7 +69,7 @@ void Form_CancelZoraAction(FormCombatActor* combat, PlayState* play, Player* pla
 static int zoraContextAction(PlayState* play, Player* p)
 {
     return p->heldActor || p->doorType ||
-        (p->interactRangeActor && play->interfaceCtx.unk_1f0 == DO_ACTION_GRAB) ||
+        (p->interactRangeActor && (p->gi < 0 || play->interfaceCtx.unk_1f0 == DO_ACTION_GRAB)) ||
         (p->stateFlags2 & PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER);
 }
 

@@ -4,6 +4,7 @@ import { parseFiles } from './files';
 import { parseGossips } from './gossips';
 import { emit, emitJson, loadYaml } from './helpers';
 import { parseMacros } from './macros';
+import { parseOotDekuFlowers } from './oot-deku-flowers';
 import { parseWorld } from './world';
 import { compileEnemySpawnPolicies } from '../lib/enemy-spawn-rules';
 
@@ -59,6 +60,7 @@ async function run() {
   ].join('\n');
 
   await Promise.all([
+    emitJson('lib/oot-deku-flowers.json', await parseOotDekuFlowers()),
     emitJson('lib/data-files.json', files),
     emitJson('lib/data-scenes.json', scenes),
     emitJson('lib/data-npc.json', npcs),

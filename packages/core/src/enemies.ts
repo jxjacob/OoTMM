@@ -5126,6 +5126,7 @@ const COMBAT_ADAPTERS: Readonly<Record<Game, Readonly<Record<string, string>>>> 
     can_melee_stick: 'can_use_sticks || has_mask_deku',
     can_melee_sword_or_stick: 'has_sword || has_mask_zora || can_use_sticks || has_mask_deku',
     can_form_zora: 'has_mask_zora',
+    can_hookshot_underwater: 'has_iron_boots && can_hookshot_short',
     can_use_bow: 'has_arrows',
     can_boomerang: 'has_boomerang',
     can_hookshot: 'can_hookshot_short',

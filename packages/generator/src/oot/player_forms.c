@@ -325,7 +325,7 @@ static void maskMove(Actor* actor)
         actor->speed = 0.f;
         return;
     }
-    Actor_UpdatePos(actor);
+    gFormPlayerMove(actor);
 }
 PATCH_CALL(0x80847708, maskMove);
 

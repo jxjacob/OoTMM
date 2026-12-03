@@ -137,6 +137,7 @@ static void flowerFragmentDraw(FormStrike* this, PlayState* play)
 
 static void beginFlower(FormStrike* this, PlayState* play, Player* p, DynaPolyActor* dyna)
 {
+    Player_SetupActionOoT(play, p, Player_GetIdleActionOoT(), 0);
     this->base.action = FORM_ACTION_BURROW;
     this->flowerInputFrame = play->gameplayFrames;
     this->entryFrame = play->gameplayFrames;
@@ -152,7 +153,8 @@ static void beginFlower(FormStrike* this, PlayState* play, Player* p, DynaPolyAc
     this->flowerShadowOwned = 1;
     p->actor.shape.shadowDraw = ActorShadow_DrawCircle;
     p->actor.shape.shadowScale = 13.f;
-    p->stateFlags1 &= ~(PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE);
+    p->stateFlags1 &= ~(PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE |
+                        PLAYER_STATE1_18 | PLAYER_STATE1_19);
     p->actor.focus.rot.x = p->actor.focus.rot.z = 0;
     p->headLimbRot = p->upperLimbRot = (Vec3s){0};
     p->yaw = p->actor.shape.rot.y = p->actor.focus.rot.y;
@@ -179,22 +181,25 @@ static void flowerSparkles(PlayState* play, Vec3f* hand, f32 minimum, f32 drag, 
         Rand_ZeroOne() < .5f ? 2000 : -150, life);
 }
 
+static void closeFlowerGlide(FormStrike* this, PlayState* play, Player* p, int cancel)
+{
+    /* MM switches to the ordinary falling action and holds the close pose until impact. */
+    ((void (*)(Player*, PlayState*))OverlayAddr(0x80835c98))(p, play);
+    p->av2.actionVar2 = -2;
+    this->base.action = cancel ? FORM_ACTION_GLIDE_CANCEL : FORM_ACTION_GLIDE_EXPIRE;
+    this->base.flowerPetalAngle = this->petalSpeed = this->bank = this->tilt = 0;
+    p->upperLimbRot.x = 0;
+    const ComboImportedPlayerAnimationHeader* anim = cancel ? &gPlayerAnim_pn_kakkufinish : &gPlayerAnim_pn_rakkafinish;
+    LinkAnimation_Change(play, &p->skelAnime, (void*)anim, 2.f / 3.f, 0.f, 0.f, ANIMMODE_ONCE, 0.f);
+    comboEnemySfxActor(&p->actor, 0x1852);
+}
+
 static void glide(FormStrike* this, PlayState* play, Player* p, Input* input, int cancel)
 {
     Actor* a = &p->actor;
     f32 remaining = (this->gold ? 960.f : 600.f) - Math_Vec3f_DistXZ(&a->world.pos, &this->launchOrigin);
-    if (a->bgCheckFlags & BGCHECKFLAG_GROUND) {
-        finish(this, play, p);
-        return;
-    }
     if (cancel) {
-        comboEnemySfxActor(a, 0x1852);
-        this->base.action = FORM_ACTION_GLIDE_CANCEL;
-        p->av2.actionVar2 = -2;
-        this->base.flowerPetalAngle = this->petalSpeed = this->bank = this->tilt = 0;
-        p->upperLimbRot.x = 0;
-        LinkAnimation_Change(play, &p->skelAnime, (void*)&gPlayerAnim_pn_kakkufinish,
-            2.f / 3.f, 0.f, 0.f, ANIMMODE_ONCE, 0.f);
+        closeFlowerGlide(this, play, p, 1);
         return;
     }
     if (this->timer)
@@ -202,13 +207,7 @@ static void glide(FormStrike* this, PlayState* play, Player* p, Input* input, in
     int exhausted = !this->timer || remaining < 0.f;
     LinkAnimation_Update(play, &p->skelAnime);
     if (exhausted) {
-        comboEnemySfxActor(a, 0x1852);
-        this->base.action = FORM_ACTION_GLIDE_EXPIRE;
-        p->av2.actionVar2 = -2;
-        this->base.flowerPetalAngle = this->petalSpeed = this->bank = this->tilt = 0;
-        p->upperLimbRot.x = 0;
-        LinkAnimation_Change(play, &p->skelAnime, (void*)&gPlayerAnim_pn_rakkafinish,
-            2.f / 3.f, 0.f, 0.f, ANIMMODE_ONCE, 0.f);
+        closeFlowerGlide(this, play, p, 0);
     } else if (remaining <= 300.f && p->skelAnime.animation != (void*)&gPlayerAnim_pn_batabata)
         LinkAnimation_Change(play, &p->skelAnime, (void*)&gPlayerAnim_pn_batabata, 2.f / 3.f, 0.f,
             gPlayerAnim_pn_batabata.frameCount - 1.f, ANIMMODE_LOOP, -6.f);
@@ -316,15 +315,16 @@ static void flower(FormStrike* this, PlayState* play, Player* p, Input* input)
         return;
     }
     if (this->base.action == FORM_ACTION_LAUNCH) {
-        if (a->bgCheckFlags & (BGCHECKFLAG_CEILING | BGCHECKFLAG_GROUND)) {
-            if (a->bgCheckFlags & BGCHECKFLAG_CEILING) a->velocity.y = MIN(0.f, a->velocity.y);
+        if ((a->bgCheckFlags & BGCHECKFLAG_CEILING) || (a->velocity.y <= 0.f && this->charge < 10)) {
+            a->velocity.y = MIN(0.f, a->velocity.y);
+            ((void (*)(Player*, PlayState*))OverlayAddr(0x80835c98))(p, play);
             finish(this, play, p);
         } else if (a->velocity.y > 0.f) {
             a->minVelocityY = -20.f;
             a->gravity = -5.5f;
             flowerDust(play, p, 1);
             flowerLaunchHit(this, play, p);
-        } else if (this->charge >= 10) {
+        } else {
             a->minVelocityY = -10.f;
             a->gravity = -0.5f;
             if (a->velocity.y < 0.f)
@@ -339,7 +339,7 @@ static void flower(FormStrike* this, PlayState* play, Player* p, Input* input)
                 a->velocity.y = 6.f;
                 comboEnemySfxActor(a, 0x1850);
             }
-        } else finish(this, play, p);
+        }
         return;
     }
 
@@ -379,6 +379,8 @@ static void flower(FormStrike* this, PlayState* play, Player* p, Input* input)
         this->burrowVelocity = MAX(this->burrowVelocity - 22.f, -170.f);
         this->burrowDepth = MAX(this->burrowDepth + this->burrowVelocity, -3900.f);
         if (this->burrowDepth == -3900.f) {
+            a->world.pos.x = floor->actor.world.pos.x;
+            a->world.pos.z = floor->actor.world.pos.z;
             a->scale.y = 0.01f;
             p->yaw = a->shape.rot.y = a->world.rot.y = Camera_GetInputDirYaw(GET_ACTIVE_CAM(play));
         } else {
@@ -438,38 +440,66 @@ static int dekuWaterIsDeep(PlayState* play, Player* p)
         surfaceY - floorY > ((f32*)p->ageProperties)[0x2c / sizeof(f32)];
 }
 
+static int landOnFlowerOrFloor(FormStrike* this, PlayState* play, Player* p, int flying)
+{
+    int closedPetals = p->skelAnime.animation == (void*)&gPlayerAnim_pn_kakkufinish ||
+                       p->skelAnime.animation == (void*)&gPlayerAnim_pn_rakkafinish;
+    if (flying) {
+        if (closedPetals)
+            flowerLanding(this);
+        finish(this, play, p);
+        p->upperLimbRot.x = 0;
+        p->stateFlags1 &= ~(PLAYER_STATE1_18 | PLAYER_STATE1_19);
+    }
+    if (!p->actor.parent && ((play->state.input[0].cur.button & A_BUTTON) ||
+        (this->flowerInputFrame == play->gameplayFrames && (this->flowerInput.cur.button & A_BUTTON)))) {
+        DynaPolyActor* floor = dekuFlowerForEntry(play, p);
+        if (floor) {
+            beginFlower(this, play, p, floor);
+            return 1;
+        }
+    }
+    if (!flying)
+        return 0;
+
+    s32 impact = 0;
+    if (closedPetals)
+        ((void (*)(Player*))OverlayAddr(0x80830898))(p);
+    else
+        impact = ((s32 (*)(PlayState*, Player*))OverlayAddr(0x80841f08))(play, p);
+    if (impact >= 0) {
+        const ComboImportedPlayerAnimationHeader* anim = (p->modelAnimType == 1 || p->modelAnimType == 2) ?
+            &gPlayerAnim_form_deku_landing : &gPlayerAnim_form_deku_land;
+        void (*land)(Player*, const ComboImportedPlayerAnimationHeader*, PlayState*) = OverlayAddr(0x808381b4);
+        land(p, anim, play);
+        if (impact > 0) {
+            p->skelAnime.endFrame = 8.f;
+            p->av2.actionVar2 = impact == 1 ? 10 : 20;
+        }
+    }
+    return 1;
+}
+
 static int Form_RunDekuFlower(FormCombatActor* combat, PlayState* play, Player* p)
 {
     FormStrike* this = (FormStrike*)combat;
     int closing = combat->action == FORM_ACTION_GLIDE_EXPIRE || combat->action == FORM_ACTION_GLIDE_CANCEL;
-    if ((p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
-        (closing || (p->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH))) {
-        if (closing) {
-            flowerLanding(this);
-            finish(this, play, p);
-        }
-        if ((play->state.input[0].cur.button & A_BUTTON || (this->flowerInputFrame == play->gameplayFrames &&
-             (this->flowerInput.cur.button & A_BUTTON))) && !p->csAction && !Play_InCsMode(play) &&
-            !play->transitionTrigger && !p->actor.parent &&
-            !(p->stateFlags1 & (PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING | PLAYER_ACTOR_STATE_GET_ITEM)) &&
-            (combat->action == FORM_ACTION_IDLE || combat->action == FORM_ACTION_GLIDE ||
-             combat->action == FORM_ACTION_GLIDE_STRUGGLE || combat->action == FORM_ACTION_LAUNCH)) {
-            DynaPolyActor* floor = DynaPoly_GetActor(&play->colCtx, p->actor.floorBgId);
-            if (floor && floor->actor.id == ACTOR_OOT_DEKU_FLOWER) {
-                beginFlower(this, play, p, floor);
-                return 1;
-            }
-        }
-        if (closing)
-            return 0;
-    }
-    if (this->flowerInputFrame != play->gameplayFrames ||
-        !((combat->action >= FORM_ACTION_BURROW && combat->action <= FORM_ACTION_GLIDE) ||
-          combat->action == FORM_ACTION_GLIDE_STRUGGLE))
+    int flying = closing || combat->action == FORM_ACTION_LAUNCH || combat->action == FORM_ACTION_GLIDE ||
+                 combat->action == FORM_ACTION_GLIDE_STRUGGLE;
+    int touchedGround = combat->action == FORM_ACTION_IDLE && (p->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH);
+    if (!flying && !touchedGround && combat->action != FORM_ACTION_BURROW)
         return 0;
+    if (flying && p->actionFunc != OverlayAddr(0x808421c8)) {
+        finish(this, play, p);
+        return 0;
+    }
     if (p->csAction || Play_InCsMode(play) || play->transitionTrigger || OotForm_IsClimbing(p) ||
         (p->stateFlags1 & (PLAYER_STATE1_26 | PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING |
                           PLAYER_ACTOR_STATE_HOLD_ITEM | PLAYER_ACTOR_STATE_GET_ITEM)))
+        return 0;
+    if ((p->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && (flying || touchedGround))
+        return landOnFlowerOrFloor(this, play, p, flying);
+    if (closing || touchedGround || this->flowerInputFrame != play->gameplayFrames)
         return 0;
     if (combat->action == FORM_ACTION_BURROW && this->burrowDepth == 0.f && this->entryFrame == play->gameplayFrames)
         return 1;
@@ -646,11 +676,11 @@ static void updateFormInput(FormStrike* this, PlayState* play, Player* p, Input*
             ((p->stateFlags2 & PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER) && p->talkActor) ||
             (p->stateFlags2 & PLAYER_STATE2_DO_ACTION_ENTER) || wallAction)
             return;
-        DynaPolyActor* dyna = DynaPoly_GetActor(&play->colCtx, p->actor.floorBgId);
+        DynaPolyActor* dyna = dekuFlowerForEntry(play, p);
         input->cur.button &= ~A_BUTTON;
         input->press.button &= ~A_BUTTON;
         input->rel.button &= ~A_BUTTON;
-        if (dyna && dyna->actor.id == ACTOR_OOT_DEKU_FLOWER) {
+        if (dyna) {
             beginFlower(this, play, p, dyna);
         } else {
             beginDekuSpin(this, play, p, 0);
@@ -837,9 +867,43 @@ static void drawFormAttack(FormStrike* this, PlayState* play, Player* p, int lim
     }
 }
 
+static int skipBodyCollision(FormCombatActor* combat, PlayState* play, Player* p, int overlap)
+{
+    return combat->action == FORM_ACTION_BURROW;
+}
+
+static void dekuBgCheck(PlayState* play, Actor* actor, f32 wallHeight, f32 wallRadius, f32 ceilingHeight, u32 flags)
+{
+    if (actor == &GET_PLAYER(play)->actor && OotForm_CombatAction(play) == FORM_ACTION_BURROW) {
+        /* MM probes from 10 units above the previous Y during Action_93. OoT adds 50. */
+        f32 prevY = actor->prevPos.y;
+        actor->prevPos.y -= 40.f;
+        actor->bgCheckFlags &= ~(BGCHECKFLAG_WALL | BGCHECKFLAG_PLAYER_WALL_INTERACT | BGCHECKFLAG_CEILING);
+        Actor_UpdateBgCheckInfo(play, actor, wallHeight, wallRadius, ceilingHeight,
+                                flags & (UPDBGCHECKINFO_FLAG_FLOOR | 0x10));
+        actor->prevPos.y = prevY;
+        return;
+    }
+    Actor_UpdateBgCheckInfo(play, actor, wallHeight, wallRadius, ceilingHeight, flags);
+}
+
+static void dekuMove(Actor* actor)
+{
+    if (actor == &GET_PLAYER(gPlay)->actor && actor->shape.yOffset < -1500.f &&
+        ((Player*)actor)->pushedSpeed != 0.f && OotForm_CombatAction(gPlay) == FORM_ACTION_BURROW) {
+        /* MM ignores external pushes once the bud appears. OoT has already added the push to velocity. */
+        actor->velocity.x = actor->speed * Math_SinS(actor->world.rot.y);
+        actor->velocity.z = actor->speed * Math_CosS(actor->world.rot.y);
+    }
+    Actor_UpdatePos(actor);
+}
+
 static void initForm(FormStrike* this)
 {
     Form_GroundEffectsInit();
+    gFormPlayerBgCheck = dekuBgCheck;
+    gFormPlayerMove = dekuMove;
+    this->base.skipBodyCollision = skipBodyCollision;
     this->base.waterHop = waterHop;
     this->base.waterOwnsAction = waterOwnsAction;
     this->base.cameraMode = formMovementCameraMode;

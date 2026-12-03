@@ -213,6 +213,10 @@ static void Strike_Update(FormStrike* this, PlayState* play)
 
 static void Strike_Destroy(FormStrike* this, PlayState* play)
 {
+#if FORM_MASK == ITEM_OOT_FORM_DEKU
+    gFormPlayerBgCheck = Actor_UpdateBgCheckInfo;
+    gFormPlayerMove = Actor_UpdatePos;
+#endif
     if (gOotMovementCamera && gOotMovementCamera == GET_ACTIVE_CAM(play))
         gOotMovementCamera->animState = 0;
     gOotMovementCamera = NULL;

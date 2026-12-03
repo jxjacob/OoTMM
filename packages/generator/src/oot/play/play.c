@@ -501,12 +501,7 @@ static void Play_AfterInit(PlayState* play)
     /* Signs */
     ComboPlay_SpawnExtraSigns(play);
 
-    if (play->sceneId == SCE_OOT_KOKIRI_FOREST && Config_Flag(CFG_OOT_DEKU_FLOWERS))
-    {
-        Actor* flower = Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_DEKU_FLOWER, 370.f, 3.f, -180.f, 0, 0, 0, 0);
-        if (flower)
-            flower->room = -1;
-    }
+    Play_SpawnDekuFlowers(play, -1);
 
     /* Adult kakariko gate */
     if (Config_Flag(CFG_OOT_ADULT_KAKARIKO_GATE) && play->sceneId == SCE_OOT_KAKARIKO_VILLAGE && gSave.age == AGE_ADULT)

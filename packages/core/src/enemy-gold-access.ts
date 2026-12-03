@@ -356,7 +356,7 @@ export const ENEMY_GOLD_ACCESS: Readonly<Record<string, readonly { expectedRule:
     },
   ],
   'oot/Water Temple GS River': [
-    { 'expectedRule': 'gs && has_iron_boots', 'access': 'gs && has_iron_boots' },
+    { 'expectedRule': 'gs && can_sink', 'access': 'gs && can_sink' },
   ],
   'oot/Water Temple GS Cage': [
     { 'expectedRule': 'gs && can_use_sword_or_sticks', 'access': 'gs && can_use_sword_or_sticks' },
@@ -662,7 +662,7 @@ export const ENEMY_GOLD_ACCESS: Readonly<Record<string, readonly { expectedRule:
     { 'expectedRule': 'is_adult && gs_night && (can_longshot || (climb_anywhere && can_damage_skull))', 'access': 'is_adult && gs_night' },
   ],
   'oot/Laboratory GS Crate': [
-    { 'expectedRule': 'gs && has_iron_boots && can_hookshot', 'access': '$RULE' },
+    { 'expectedRule': 'gs && can_hookshot_underwater', 'access': '$RULE' },
   ],
   'oot/Lon Lon Ranch GS Tree': [
     { 'expectedRule': 'gs && is_child', 'access': 'gs && is_child' },

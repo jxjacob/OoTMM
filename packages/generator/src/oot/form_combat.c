@@ -74,6 +74,9 @@ u8 OotForm_CombatAction(PlayState* play)
     return combat && combat->actor.update ? combat->action : FORM_ACTION_IDLE;
 }
 
+void (*gFormPlayerBgCheck)(PlayState*, Actor*, f32, f32, f32, u32) = Actor_UpdateBgCheckInfo;
+void (*gFormPlayerMove)(Actor*) = Actor_UpdatePos;
+
 FormCombatActor* OotForm_PrepareCombat(PlayState* play, Player* player)
 {
     FormCombatActor* combat = OotForm_CombatActor(play);

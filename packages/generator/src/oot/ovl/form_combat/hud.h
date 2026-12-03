@@ -56,8 +56,7 @@ static int actionLabelA(PlayState* play, Player* p, u8 form, u8 action)
         if (gOotFormWaterHopActive && gOotFormRemainingHops < 5)
             return LABEL_ONE + gOotFormRemainingHops;
         if (grounded) {
-            DynaPolyActor* floor = DynaPoly_GetActor(&play->colCtx, p->actor.floorBgId);
-            if (floor && floor->actor.id == ACTOR_OOT_DEKU_FLOWER)
+            if (dekuFlowerForEntry(play, p))
                 return LABEL_DIVE;
             if (!water && !(p->stateFlags1 & PLAYER_STATE1_SHIELDING))
                 return LABEL_ATTACK;

@@ -545,9 +545,9 @@
   rules:
     - section: locations
       key: "Water Temple Under Center"
-      expectedRule: "can_hookshot && soul_enemy(SOUL_ENEMY_SPIKE) && soul_shell_blade"
+      expectedRule: "can_hookshot_underwater && has_tunic_zora_strict && soul_enemy(SOUL_ENEMY_SPIKE) && soul_shell_blade"
       enemyRule: "can_clear_room(WATER_TEMPLE_CENTRAL_PILLAR)"
-      template: "can_hookshot && $ENEMY"
+      template: "can_hookshot_underwater && has_tunic_zora_strict && $ENEMY"
       selectors:
         WATER_TEMPLE_CENTRAL_PILLAR: *a26
 

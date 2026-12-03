@@ -179,12 +179,11 @@
 "stone_of_agony": "cond(setting(sharedStoneAgony), has(SHARED_STONE_OF_AGONY), has(STONE_OF_AGONY)) || trick(OOT_HIDDEN_GROTTOS)"
 
 "has_tunic_goron_strict": "can_form_goron || (age_tunics && has_tunic_goron_raw)"
-"has_tunic_zora_strict": "can_form_zora || (age_tunics && has_tunic_zora_raw)"
+"has_tunic_zora_strict": "age_tunics && has_tunic_zora_raw"
 "has_tunic_goron": "has_tunic_goron_strict || trick(OOT_TUNICS)"
 "has_tunic_zora": "has_tunic_zora_strict || trick(OOT_TUNICS)"
 
-"can_equip_iron_boots": "age_boots && has_iron_boots_raw"
-"has_iron_boots": "can_form_zora || can_equip_iron_boots"
+"has_iron_boots": "age_boots && has_iron_boots_raw"
 "has_hover_boots": "age_boots && has_hover_boots_raw"
 
 "has_goron_bracelet": "can_form_goron || can_form_zora || (has_strength_raw(1))"
@@ -235,8 +234,14 @@
 # Dive
 "can_swim": "can_form_zora || has_scale_bronze"
 "can_swim_or_sink": "can_swim || has_iron_boots"
-"can_dive_small": "has_scale_silver || has_iron_boots"
-"can_dive_big": "has_scale_gold || has_iron_boots"
+"can_sink": "can_form_zora || has_iron_boots"
+"can_dive_small": "has_scale_silver || can_sink"
+"can_dive_big": "has_scale_gold || can_sink"
+"can_breathe_underwater": "can_form_zora || has_tunic_zora"
+"underwater_walking": "can_form_zora || (has_iron_boots && has_tunic_zora)"
+"underwater_walking_strict": "can_form_zora || (has_iron_boots && has_tunic_zora_strict)"
+# Link needs equipped Iron Boots to fire the Hookshot underwater.
+"can_hookshot_underwater": "has_iron_boots && can_hookshot"
 
 # GS
 "gs": "soul_gs"
@@ -410,10 +415,10 @@
 "can_kill_flare_dancer": "shared_soul_enemy(SOUL_ENEMY_FLARE_DANCER, SHARED_SOUL_ENEMY_FLARE_DANCER) && (can_hammer || can_hookshot || has_explosives) && (can_melee_sword || can_hammer || can_use_bow)"
 "can_kill_dead_hand": "shared_soul_enemy(SOUL_ENEMY_DEAD_HAND, SHARED_SOUL_ENEMY_DEAD_HAND) && (can_melee_sword || (can_melee_stick && trick(OOT_DEAD_HAND_STICKS)))"
 "can_kill_shell_blades": "soul_shell_blade && (can_melee_sword || can_use_bow || can_hookshot || can_use_din)"
-"can_kill_shell_blades_underwater": "soul_shell_blade && (can_hookshot || can_form_zora)"
+"can_kill_shell_blades_underwater": "soul_shell_blade && (can_form_zora || can_hookshot_underwater)"
 "can_kill_like_like": "soul_like_like && (can_melee_sword_or_stick || can_hammer || can_use_slingshot || can_use_bow || has_explosives || can_use_din)"
 "can_kill_spike_enemies": "soul_spike_enemy && (can_melee_stick || can_use_sword_master || can_use_sword_biggoron || can_hammer || can_use_bow || can_hookshot || has_explosives)"
-"can_kill_spike_enemies_underwater": "soul_spike_enemy && can_hookshot"
+"can_kill_spike_enemies_underwater": "soul_spike_enemy && can_hookshot_underwater"
 "can_kill_anubis": "shared_soul_enemy(SOUL_ENEMY_ANUBIS, SHARED_SOUL_ENEMY_ANUBIS) && has_fire"
 "can_kill_iron_knuckles": "soul_iron_knuckle && (can_melee_sword || can_hammer || has_explosives)"
 "can_kill_gerudo_fighter": "soul_thief_fighter && (can_melee_sword || can_hammer || can_use_bow || ((can_boomerang || has_nuts) && can_melee_stick))"
@@ -421,7 +426,7 @@
 "can_kill_flying_pots": "soul_flying_pot" #They break themselves.
 "can_kill_freezards": "soul_freezard && (can_melee_stick || can_use_sword_master || can_use_sword_razor || can_use_sword_biggoron || can_hammer || can_hookshot || has_explosives || has_fire)"
 "can_kill_stingers": "soul_stingers && (can_melee_sword_or_stick || can_hammer || can_use_slingshot || can_use_bow || can_hookshot || can_use_din)"
-"can_kill_stingers_underwater": "soul_stingers && can_hookshot"
+"can_kill_stingers_underwater": "soul_stingers && can_hookshot_underwater"
 "can_kill_wolfos": "soul_wolfos && (can_melee_sword_or_stick || can_hammer || can_use_slingshot || can_use_bow || has_explosives || can_use_din || has_mask_blast)"
 #"can_kill_stalchildren": "soul_stalchild" #Don't need to define combat, as they probably won't have enemy drops anyway, and they aren't in dungeons. Should be listed if ever part of enemizer.
 "can_kill_stalchildren": "soul_stalchild && (can_melee_sword_or_stick || can_hammer || can_use_bow || can_hookshot || can_use_slingshot || can_use_din || has_explosives)"
@@ -483,6 +488,7 @@
 
 # Region State
 "water_temple_gate_open": "event(WATER_TEMPLE_GATE_OPEN) || setting(openDungeonsOot, Water)"
+"can_hookshot_from_water_mq_2f": "can_hookshot_underwater || (can_hookshot && (event(WATER_LEVEL_LOW) || event(WATER_LEVEL_MID)))"
 "lake_water_control": "(setting(erBoss, none) && setting(regionState, dungeonBeaten) && event(BOSS_MORPHA)) || event(CLEAR_STATE_LAKE)"
 "is_forest_cleared": "event(BOSS_PHANTOM_GANON)"
 

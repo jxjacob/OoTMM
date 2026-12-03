@@ -8,6 +8,7 @@ export * from './gossips';
 export * from './entrances';
 
 export { default as SCENES } from '../dist/lib/data-scenes.json';
+export { default as OOT_DEKU_FLOWERS } from '../dist/lib/oot-deku-flowers.json';
 export { default as NPC } from '../dist/lib/data-npc.json';
 export { default as MACROS } from '../dist/lib/data-macros.json';
 export { default as WORLD } from '../dist/lib/data-world.json';

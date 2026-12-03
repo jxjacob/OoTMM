@@ -79,7 +79,7 @@
   exits:
     "Deku Tree Basement": "true"
     "Deku Tree Basement Back Room": "is_child"
-    "Deku Tree Before Boss": "has_fire_or_sticks && (can_swim || has_iron_boots)"
+    "Deku Tree Before Boss": "has_fire_or_sticks && can_swim_or_sink"
 
 "Deku Tree Before Boss":
   dungeon: DT

@@ -325,12 +325,14 @@ void Form_UpdateZoraSwim(FormCombatActor* combat, PlayState* play, Player* playe
     }
     Actor* actor = &player->actor;
     int water = (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) != 0;
+    int grounded = (actor->bgCheckFlags & BGCHECKFLAG_GROUND) != 0;
+    int chestOffered = player->interactRangeActor && player->gi < 0;
     int bootInput = state->phase != FORM_SWIM_BONK && state->phase != FORM_SWIM_SURFACE && state->phase != FORM_SWIM_AIR;
-    if (!water && !state->phase && (actor->bgCheckFlags & BGCHECKFLAG_GROUND) && actor->depthInWater <= 0.f)
+    if (!water && !state->phase && grounded && actor->depthInWater <= 0.f)
         gOotFormZoraSink = 0;
     else if (bootInput && gOotFormZoraSink && (sSwimInput.press.button & A_BUTTON) &&
              !(sSwimInput.cur.button & R_TRIG) &&
-             (!(actor->bgCheckFlags & BGCHECKFLAG_GROUND) || (!(sSwimInput.cur.button & Z_TRIG) && !player->focusActor))) {
+             (!grounded || (!chestOffered && !(sSwimInput.cur.button & Z_TRIG) && !player->focusActor))) {
         gOotFormZoraSink = 0;
         sReleasedBoots = 1;
         state->timer = water ? 20 : 0;
@@ -343,7 +345,7 @@ void Form_UpdateZoraSwim(FormCombatActor* combat, PlayState* play, Player* playe
         input->press.button &= ~B_BUTTON;
     }
     setBoots(play, player, gOotFormZoraSink);
-    if (gOotFormZoraSink && (actor->bgCheckFlags & BGCHECKFLAG_GROUND)) {
+    if (gOotFormZoraSink && grounded) {
         if (state->phase)
             finishSwim(combat, play, player, state);
         return;

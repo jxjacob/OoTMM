@@ -5,6 +5,33 @@
 
 u8 gCurrentSpawnActorNum = 0xff;
 
+typedef struct {
+    s16 scene;
+    s16 room;
+    ActorEntry actor;
+} DekuFlowerPlacement;
+
+_Static_assert(sizeof(DekuFlowerPlacement) == 20, "Deku Flower placement record size");
+
+void Play_SpawnDekuFlowers(PlayState* play, s8 room)
+{
+    if (!Config_Flag(CFG_OOT_DEKU_FLOWERS))
+        return;
+
+    DekuFlowerPlacement* placement = comboCacheGetFile(COMBO_VROM_OOT_DEKU_FLOWERS);
+    if (!placement)
+        return;
+
+    for (; placement->scene >= 0; ++placement)
+    {
+        if (placement->scene != play->sceneId || placement->room != room)
+            continue;
+        Actor* flower = Actor_SpawnEntry(&play->actorCtx, &placement->actor, play);
+        if (flower)
+            flower->room = room;
+    }
+}
+
 void updateSceneSetup(void)
 {
     u32* cmd;
