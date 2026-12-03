@@ -98,6 +98,7 @@ typedef struct FormCombatActor {
     s16 aimPitch;
     s16 aimYaw;
     u8 bubbleAimMode;
+    u8 bubbleAimDelay; /* MM Action_43: 13 updates before free aim input */
     s16 (*cameraMode)(struct FormCombatActor*, Camera*, s16);
     void (*aimLimb)(struct FormCombatActor*, Player*, int, Gfx**, Vec3f*, Vec3s*);
     const ComboImportedPlayerAnimationHeader* waterPose;
@@ -135,6 +136,7 @@ extern s16 gOotMovementCameraMode;
 extern s16 gOotMovementCameraSetting;
 extern Vec3f (*gOotMovementEye)(Vec3f*, VecSphGeo*, VecSphGeo*);
 extern void (*gFormAttackDistortion)(Camera*);
+extern void (*gFormAimCameraPrepare)(Camera*);
 extern int (*gFormDrawHud)(PlayState*);
 extern void (*gFormUpdateHud)(PlayState*, int);
 extern void* gFormHudALabel;

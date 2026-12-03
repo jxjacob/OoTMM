@@ -239,7 +239,9 @@ static void finish(FormStrike* this, PlayState* play, Player* p)
     if (this->base.action == FORM_ACTION_BUBBLE) {
         this->base.aiming = 0;
         this->base.bubbleAimMode = FORM_BUBBLE_AIM_NONE;
+        this->base.bubbleAimDelay = 0;
         gOotFormAimCamera = NULL;
+        gFormAimCameraPrepare = NULL;
         p->upperLimbRot = p->headLimbRot = (Vec3s){0};
         p->upperLimbYawSecondary = 0;
         if (!p->focusActor) {
@@ -843,7 +845,11 @@ static void deku(FormStrike* this, PlayState* play, Player* p, Input* input)
         }
         if (bubble) {
             flashFormMagic(this);
-            if (!(input->cur.button & B_BUTTON)) {
+            /* MM UpperAction_7 waits for the two-frame ready animation
+             * (advance, then report completion) even on a quick B tap. */
+            if (this->poseTime < 2)
+                ++this->poseTime;
+            if (this->poseTime >= 2 && !(input->cur.button & B_BUTTON)) {
                 bubble->params = 1;
                 bubble->parent = NULL;
                 this->base.actor.child = NULL;
@@ -885,7 +891,8 @@ static void deku(FormStrike* this, PlayState* play, Player* p, Input* input)
         }
         return;
     }
-    if ((input->press.button & B_BUTTON) && !bubble && gSave.info.playerData.isMagicAcquired) {
+    if ((input->press.button & B_BUTTON) && !bubble && gSave.info.playerData.isMagicAcquired &&
+        p->doorType == PLAYER_DOORTYPE_NONE) {
         if (Form_DekuAimMode(play, p, input, FORM_BUBBLE_AIM_NONE) == FORM_BUBBLE_AIM_NONE)
             return;
         if (gSaveContext.magicState != MAGIC_STATE_IDLE ||
@@ -901,6 +908,7 @@ static void deku(FormStrike* this, PlayState* play, Player* p, Input* input)
             bubble->parent = &this->base.actor;
             this->base.action = FORM_ACTION_BUBBLE;
             this->base.meleePose = NULL;
+            this->poseTime = 0;
             this->base.aimPitch = p->actor.focus.rot.x;
             this->base.aimYaw = p->actor.shape.rot.y;
             flashFormMagic(this);
@@ -3172,6 +3180,8 @@ static void Strike_Destroy(FormStrike* this, PlayState* play)
     gOotMovementCameraData = NULL;
     gOotMovementEye = NULL;
     gOotTravelAngle = NULL;
+    gOotFormAimCamera = NULL;
+    gFormAimCameraPrepare = NULL;
     if (gFormAttackDistortion && play->cameraPtrs[play->activeCamId])
         clearGoronDistortion(play->cameraPtrs[play->activeCamId]);
     gFormAttackDistortion = NULL;

@@ -137,6 +137,8 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
             ((FormAnim*)(sFormAgeProperties + 0xa4))[i] = &sInteractionHeaders[i + 1];
         player->ageProperties = sFormAgeProperties;
     }
+    if (item == ITEM_OOT_FORM_ZORA)
+        OotForm_PrepareCombat(play, player);
 }
 
 int OotForm_ItemBlocked(u8 item)
@@ -682,6 +684,20 @@ static void formPostLimb(PlayState* play, int limb, Gfx** dl, Vec3s* rot, Actor*
     }
     if (sDrawCombat && sDrawCombat->drawAttack)
         sDrawCombat->drawAttack(&sDrawCombat->actor, play, player, limb);
+    else if ((limb == PLAYER_LIMB_L_FOREARM || limb == PLAYER_LIMB_R_FOREARM) &&
+        OotPlayerForm() == ITEM_OOT_FORM_ZORA && !sInstrument.instrumentFrame &&
+        !(player->stateFlags2 & PLAYER_STATE2_USING_OCARINA))
+    {
+        /* Passive fins while Form_Strike is unavailable or combat drawing
+         * is suppressed during an entrance/transformation. No hitboxes. */
+        OPEN_DISPS(play->state.gfxCtx);
+        Matrix_Push();
+        Matrix_Scale(0.4f, 0.6f, 0.7f, MTXMODE_APPLY);
+        MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+        gSPDisplayList(POLY_OPA_DISP++, limb == PLAYER_LIMB_L_FOREARM ? 0x0600cc38 : 0x0600cda0);
+        Matrix_Pop();
+        CLOSE_DISPS();
+    }
 }
 
 int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)

@@ -90,7 +90,7 @@ const ADULT_PIECES: ModelPieces = {
   'Gauntlet.Forearm.R': [OOT_LINK_ADULT_OFFSETS.LUT_DL_UPGRADE_RFOREARM, 0x25598],
   'Gauntlet.Hand.L': [OOT_LINK_ADULT_OFFSETS.LUT_DL_UPGRADE_LHAND, 0x252d8],
   'Gauntlet.Hand.R': [OOT_LINK_ADULT_OFFSETS.LUT_DL_UPGRADE_RHAND, 0x25658],
-  'Bottle.Hand.L': [OOT_LINK_ADULT_OFFSETS.LUT_DL_LHAND_BOTTLE, 0x29600],
+  'Bottle.Hand.L': [OOT_LINK_ADULT_OFFSETS.LUT_DL_LHAND_BOTTLE, 0x24b58],
   'FPS.Hand.L': [OOT_LINK_ADULT_OFFSETS.LUT_DL_FPS_LHAND, 0x24b58],
   'FPS.Hand.R': [OOT_LINK_ADULT_OFFSETS.LUT_DL_FPS_RHAND, 0x29c20],
   'Bow.String': [OOT_LINK_ADULT_OFFSETS.LUT_DL_BOW_STRING, 0x2b108],
@@ -180,7 +180,7 @@ const CHILD_PIECES: ModelPieces = {
   'Ocarina.1': [OOT_LINK_CHILD_OFFSETS.LUT_DL_OCARINA_FAIRY, 0x15ba8],
   'Bottle': [OOT_LINK_CHILD_OFFSETS.LUT_DL_BOTTLE, 0x18478],
   'Ocarina.2': [OOT_LINK_CHILD_OFFSETS.LUT_DL_OCARINA_TIME, 0x15ab8],
-  'Bottle.Hand.L': [OOT_LINK_CHILD_OFFSETS.LUT_DL_LHAND_BOTTLE, 0x18478],
+  'Bottle.Hand.L': [OOT_LINK_CHILD_OFFSETS.LUT_DL_LHAND_BOTTLE, 0x15fd0],
   'GoronBracelet': [OOT_LINK_CHILD_OFFSETS.LUT_DL_GORON_BRACELET, 0x16118],
   'Mask.Bunny': [OOT_LINK_CHILD_OFFSETS.LUT_DL_MASK_BUNNY, 0x2ca38],
   'Mask.Skull': [OOT_LINK_CHILD_OFFSETS.LUT_DL_MASK_SKULL, 0x2ad40],
@@ -1072,6 +1072,66 @@ function convertProcessedMmToOot(
   return data;
 }
 
+function bottleListTarget(data: Uint8Array, address: number): number {
+  const seen = new Set<number>();
+  while ((address >>> 24) === 6) {
+    const offset = address & 0xffffff;
+    if (offset + 8 > data.length || seen.has(offset)) return 0;
+    if (bufReadU32BE(data, offset) !== 0xde010000) return address;
+    seen.add(offset);
+    address = bufReadU32BE(data, offset + 4);
+  }
+  return address;
+}
+
+function bottleHandIsEmpty(data: Uint8Array, address: number): boolean {
+  if (!address) return true;
+  const pending = [address];
+  const seen = new Set<number>();
+  let budget = 8192;
+  while (pending.length) {
+    const target = pending.pop()!;
+    if ((target >>> 24) !== 6) return false;
+    let offset = target & 0xffffff;
+    while (true) {
+      if (offset + 8 > data.length || --budget <= 0) return false;
+      if (seen.has(offset)) break;
+      seen.add(offset);
+      const op = data[offset];
+      if (op === 0xdf) break;
+      if (op === 0xde) {
+        pending.push(bufReadU32BE(data, offset + 4));
+        if (data[offset + 1] === 1) break;
+      } else if (op >= 0x02 && op <= 0x08) {
+        return false;
+      }
+      offset += 8;
+    }
+  }
+  return true;
+}
+
+function repairProcessedBottleHand(data: Uint8Array, vanilla: Uint8Array, age: OotModelAge): Uint8Array {
+  const pieces = age === 'adult' ? ADULT_PIECES : CHILD_PIECES;
+  const skips = age === 'adult' ? ADULT_SKIPS : CHILD_SKIPS;
+  const handLut = pieces['Bottle.Hand.L'][0];
+  const hand = bottleListTarget(data, handLut);
+  const glass = bottleListTarget(data, pieces['Bottle'][0]);
+  if (hand !== glass && !bottleHandIsEmpty(data, hand)) return data;
+
+  const start = align16(data.length);
+  const copied = loadVanilla(vanilla, ['Bottle.Hand.L'], start, pieces, skips);
+  const handOffset = copied.offsets.get('Bottle.Hand.L');
+  if (handOffset === undefined) throw new Error('Failed to restore OoT bottle hand');
+  const expanded = new Uint8Array(start + copied.data.length);
+  expanded.set(data);
+  expanded.set(copied.data, start);
+  const entry = handLut & 0xffffff;
+  bufWriteU32BE(expanded, entry, 0xde010000);
+  bufWriteU32BE(expanded, entry + 4, BASE_OFFSET + start + handOffset);
+  return expanded;
+}
+
 export function prepareOotModel(model: Uint8Array, vanilla: Uint8Array, age: OotModelAge, crossGame = false): PreparedOotModel {
   const size = age === 'adult' ? ADULT_SIZE : CHILD_SIZE;
   const hierarchy = age === 'adult' ? ADULT_HIERARCHY : CHILD_HIERARCHY;
@@ -1213,6 +1273,10 @@ export function prepareOotModel(model: Uint8Array, vanilla: Uint8Array, age: Oot
 
   if (!(processed && crossGame)) {
     correctSkeleton(data, skeleton, age);
+  }
+
+  if (processed && !crossGame) {
+    data = repairProcessedBottleHand(data, vanilla, age);
   }
 
   patchBadPlayerRenderModes(data);

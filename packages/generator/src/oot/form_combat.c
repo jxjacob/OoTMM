@@ -35,6 +35,7 @@ int (*gFormDrawHud)(PlayState*);
 void (*gFormUpdateHud)(PlayState*, int);
 void* gFormHudALabel;
 Camera* gOotFormAimCamera;
+void (*gFormAimCameraPrepare)(Camera*);
 Camera* gOotMovementCamera;
 s16 (*gOotTravelAngle)(Camera*, s16, s16, s16);
 const s16* gOotMovementCameraData;
@@ -93,6 +94,8 @@ PATCH_CALL(0x80831580, formRangedStrafe);
 
 static Vec3s formUpdateActiveCamera(Camera* camera)
 {
+    if (gOotFormAimCamera == camera && gFormAimCameraPrepare)
+        gFormAimCameraPrepare(camera);
     Vec3s direction = ((Vec3s (*)(Camera*))0x8004860c)(camera);
     if (gFormAttackDistortion)
         gFormAttackDistortion(camera);

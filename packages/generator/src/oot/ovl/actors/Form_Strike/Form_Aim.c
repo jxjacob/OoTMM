@@ -67,22 +67,37 @@ void Form_UpdateAim(FormCombatActor* combat, Player* player, Input* input)
         (input->press.button & (A_BUTTON | R_TRIG | U_CBUTTONS | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS)))
         aiming = 0;
     int bubble = combat->action == FORM_ACTION_BUBBLE;
+    int enteringFree = 0;
     if (bubble)
     {
-        combat->bubbleAimMode = Form_DekuAimMode(gPlay, player, input, combat->bubbleAimMode);
+        int previous = combat->bubbleAimMode;
+        combat->bubbleAimMode = Form_DekuAimMode(gPlay, player, input, previous);
+        enteringFree = combat->bubbleAimMode == FORM_BUBBLE_AIM_FREE &&
+            (previous != FORM_BUBBLE_AIM_FREE || !combat->aiming);
         if (combat->bubbleAimMode == FORM_BUBBLE_AIM_NONE)
             aiming = 0;
     }
     if (!aiming)
     {
         combat->aiming = 0;
+        combat->bubbleAimDelay = 0;
         return;
     }
-    if (!combat->aiming)
+    if (enteringFree)
+    {
+        combat->aimYaw = player->actor.focus.rot.y;
+        combat->aimPitch = 0;
+        combat->bubbleAimDelay = 13;
+    }
+    else if (!combat->aiming)
     {
         combat->aimYaw = player->actor.shape.rot.y;
         combat->aimPitch = player->actor.focus.rot.x;
     }
+    if (!bubble || combat->bubbleAimMode != FORM_BUBBLE_AIM_FREE)
+        combat->bubbleAimDelay = 0;
+    else if (!enteringFree && combat->bubbleAimDelay)
+        --combat->bubbleAimDelay;
     combat->aiming = 1;
     if (!throwing)
     {
@@ -105,7 +120,7 @@ void Form_UpdateAim(FormCombatActor* combat, Player* player, Input* input)
             Math_SmoothStepToS(&combat->aimPitch, input->rel.stick_y * 240, 14, 0xfa0, 30);
             input->rel.stick_y = input->cur.stick_y = 0;
         }
-        else
+        else if (!bubble || !combat->bubbleAimDelay)
         {
             s16 x = input->rel.stick_x, y = input->rel.stick_y;
             s16 yaw = (s16)(combat->aimYaw - player->actor.shape.rot.y);
@@ -123,6 +138,31 @@ void Form_UpdateAim(FormCombatActor* combat, Player* player, Input* input)
         input->cur.stick_x = input->cur.stick_y = 0;
     }
     applyAim(combat, player);
+}
+
+/* The stock OoT Subj3 transition uses four updates and divides its
+ * initial spherical delta by four. MM Subject1 uses six and divides by
+ * six. Seed only the Deku Subj3 read/write state on camera entry, with
+ * a 4/6 delta, so the existing interpolation takes six updates.
+ * The native camera still owns its collision, offsets and view updates. */
+static void prepareDekuCamera(Camera* camera)
+{
+    if (OotPlayerForm() != ITEM_OOT_FORM_DEKU || camera->mode != FORM_CAM_DEKU_AIM ||
+        !camera->focalActor || (camera->animState != 0 && camera->animState != 10 && camera->animState != 20))
+        return;
+    struct {
+        f32 r;
+        s16 yaw, pitch, timer;
+    } *rw = (void*)((u8*)camera->unk_000 + 0x24);
+    s16 yaw = camera->focalActor->focus.rot.y - 0x7fff;
+    s16 pitch = camera->focalActor->focus.rot.x;
+    rw->r = 50.f + (Math_Vec3f_DistXYZ(&camera->at, &camera->eye) - 50.f) * (2.f / 3.f);
+    rw->yaw = yaw + (s16)((s16)(Math_Vec3f_Yaw(&camera->at, &camera->eye) - yaw) * (2.f / 3.f));
+    rw->pitch = pitch + (s16)((s16)(-Math_Vec3f_Pitch(&camera->at, &camera->eye) - pitch) * (2.f / 3.f));
+    rw->timer = 6;
+    camera->animState++;
+    camera->dist = 50.f;
+    camera->rUpdateRateInv = 1.f;
 }
 
 static Actor* flyingFin(PlayState* play)
@@ -181,6 +221,7 @@ s16 Form_AimCameraMode(FormCombatActor* combat, Camera* camera, s16 mode)
             if (camera != play->cameraPtrs[CAM_ID_MAIN] || !bubbleFreeAim(play))
                 return mode;
             gOotFormAimCamera = camera;
+            gFormAimCameraPrepare = prepareDekuCamera;
             return FORM_CAM_DEKU_AIM;
         }
         if (mode == FORM_CAM_PARALLEL &&
@@ -204,10 +245,8 @@ void Form_AimLimb(FormCombatActor* combat, Player* player, int limb, Gfx** dList
         if (combat->aiming && combat->bubbleAimMode == FORM_BUBBLE_AIM_FREE && camera == gOotFormAimCamera &&
             OotPlayerForm() == ITEM_OOT_FORM_DEKU && camera->mode == FORM_CAM_DEKU_AIM && camera->focalActor == &player->actor)
         {
-            Vec3f projected;
-            f32 w;
-            SkinMatrix_Vec3fMtxFMultXYZW(&play->viewProjectionMtxF, &player->actor.focus.pos, &projected, &w);
-            dekuFirstPerson = projected.z < -4.f;
+            /* MM uses the actor's projected depth, not the focus point. */
+            dekuFirstPerson = player->actor.projectedPos.z < -4.f;
         }
     }
     if (dekuFirstPerson && limb != PLAYER_LIMB_L_FOREARM && limb != PLAYER_LIMB_L_HAND &&
