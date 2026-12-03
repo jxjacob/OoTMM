@@ -34,6 +34,7 @@ static u8 sReleaseRoll;
 static u8 sChargedBonk;
 static FormGoronRollState* sPendingState;
 static Input sRollInput;
+static u32 sRollHitFrame = ~0u;
 static void advanceBall(FormCombatActor*, PlayState*, Player*, Input*, FormGoronRollState*);
 
 extern const ComboImportedPlayerAnimationHeader gPlayerAnim_form_goron_run_curl;
@@ -41,6 +42,11 @@ extern const ComboImportedPlayerAnimationHeader gPlayerAnim_form_goron_run_curl;
 int Form_GoronTransition(PlayState* play)
 {
     return sTransitionActive && sTransitionFrame == play->gameplayFrames;
+}
+
+int Form_GoronRollHitActive(PlayState* play)
+{
+    return OotForm_GoronRolling() && sRollHitFrame == play->gameplayFrames;
 }
 
 static void rollTransition(PlayState* play, Player* player, Input* input, FormGoronRollState* state, int leaving)
@@ -74,7 +80,12 @@ int Form_RunGoronRoll(FormCombatActor* combat, PlayState* play, Player* player)
         return 0;
     if (sPendingState)
     {
+        player->stateFlags2 |= PLAYER_STATE2_5 | PLAYER_STATE2_6;
+        if ((player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && ABS((s32)sPendingState->velocity) > 0xfa0)
+            player->stateFlags2 |= PLAYER_STATE2_3;
         advanceBall(combat, play, player, &sRollInput, sPendingState);
+        if (combat->action == FORM_ACTION_IDLE && sPendingState->rolling)
+            sRollHitFrame = play->gameplayFrames;
         sPendingState = NULL;
     }
     if (Form_GoronTransition(play) && sReleaseRoll)
@@ -132,7 +143,7 @@ static int rollWallHit(FormCombatActor* combat, PlayState* play, Player* player,
             if (dyna && dyna->actor.id == ACTOR_OBJ_KIBAKO2)
                 dyna->actor.home.rot.z = 1;
         }
-        state->speed = player->speedXZ * -0.1f;
+        state->speed = player->speedXZ * 0.1f;
         sChargedBonk = state->spikes != 0;
         state->spikes = state->spikeCharge = state->magicTimer = 0;
         Form_ResetGoronMagic(combat, play);
@@ -157,6 +168,17 @@ static int rollWallHit(FormCombatActor* combat, PlayState* play, Player* player,
     return frontal;
 }
 
+static void releaseBall(PlayState* play, Player* player, Input* input, FormGoronRollState* state)
+{
+    playFormSfx(player, 0x8e7);
+    rollTransition(play, player, input, state, 1);
+    sCurlFrame = 0.f;
+    sRunningCurl = sChargedBonk = 0;
+    state->curlFrame = 0;
+    state->rolling = state->spikes = state->spikeCharge = state->magicTimer = 0;
+    state->bank = player->actor.shape.rot.z = 0;
+}
+
 void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* player, Input* input, FormGoronRollState* state)
 {
     Actor* actor = &player->actor;
@@ -164,6 +186,7 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
     sTransitionActive = 0;
     sReleaseRoll = 0;
     sPendingState = NULL;
+    sRollHitFrame = ~0u;
     sRollInput = *input;
     if (state->curlFrame || state->rolling) {
         input->cur.stick_x = input->cur.stick_y = input->rel.stick_x = input->rel.stick_y = 0;
@@ -206,7 +229,8 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
             ((u16)(stickWorldYaw(play, input, actor->shape.rot.y) - actor->shape.rot.y + 0x2000) >> 14) != 0;
         int wallAction = (actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
             (player->stateFlags2 & PLAYER_STATE2_0);
-        if (!grounded || !(input->press.button & A_BUTTON) || (input->cur.button & R_TRIG) ||
+        if (!grounded || (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) ||
+            !(input->press.button & A_BUTTON) || (input->cur.button & R_TRIG) ||
             (targeting && sideOrBack) ||
             player->stateFlags1 & (PLAYER_STATE1_ACTOR_CARRY | PLAYER_STATE1_20) ||
             ((player->stateFlags2 & PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER) && player->talkActor) ||
@@ -222,13 +246,7 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
     input->rel.button &= ~A_BUTTON;
     if (!curl)
     {
-        playFormSfx(player, 0x8e7);
-        rollTransition(play, player, input, state, 1);
-        sCurlFrame = 0.f;
-        sRunningCurl = sChargedBonk = 0;
-        state->curlFrame = 0;
-        state->rolling = state->spikes = state->spikeCharge = state->magicTimer = 0;
-        state->bank = player->actor.shape.rot.z = 0;
+        releaseBall(play, player, input, state);
         return;
     }
     if (state->curlFrame < 8)
@@ -266,6 +284,16 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
             rollTransition(play, player, input, state, 0);
             return;
         }
+        state->speed = player->speedXZ;
+        state->velocity = state->speed * 500.f;
+        state->yaw = state->steeringYaw = player->yaw;
+        state->shapeYaw = actor->shape.rot.y;
+        state->slip = 0.f;
+        if (!heldA)
+        {
+            releaseBall(play, player, input, state);
+            return;
+        }
     }
     state->rolling = 1;
     sPendingState = state;
@@ -288,12 +316,17 @@ static void rollGround(PlayState* play, Player* p, FormGoronRollState* state,
     f32 cosine = Math_CosS(drift);
     if (!state->spikes && state->spikeCharge >= 50)
     {
-        Magic_Decrement();
-        Magic_Decrement();
-        state->speed = 18.f;
-        state->spikes = 1;
-        state->magicTimer = 0;
-        playFormSfx(p, 0x9a3);
+        if (gSaveContext.magicState == MAGIC_STATE_IDLE && gSave.info.playerData.magic >= 2)
+        {
+            Magic_Decrement();
+            Magic_Decrement();
+            state->speed = 18.f;
+            state->spikes = 1;
+            state->magicTimer = 0;
+            playFormSfx(p, 0x9a3);
+        }
+        else
+            state->spikeCharge = 0;
     }
     state->slip = state->spikes ? CLAMP(state->slip, 0.f, 0.9f) : 0.f;
     f32 forward = (1.f - state->slip) * state->speed * cosine;
@@ -312,7 +345,10 @@ static void rollGround(PlayState* play, Player* p, FormGoronRollState* state,
         braking = !Math_StepToF(&forward, 0.f, state->spikeCharge ? 0.f : 1.f);
         if (!braking)
         {
-            state->steeringYaw = targetYaw;
+            if (target != 0.f)
+                state->steeringYaw = targetYaw;
+            else
+                targetYaw = state->steeringYaw;
             turn = 0;
         }
     }
@@ -384,7 +420,13 @@ static void rollGround(PlayState* play, Player* p, FormGoronRollState* state,
         if (residual)
             state->driftYaw = Math_Atan2S(z, x);
         if (!state->velocity)
-            state->driftAngle += (s16)(residual * 800.f);
+        {
+            s32 previous = state->driftAngle;
+            s32 step = residual * 800.f;
+            state->driftAngle += (s16)step;
+            if (step && ((previous + step) * previous <= 0))
+                playFormSfx(p, 0x990 + (p->floorSfxOffset & 15));
+        }
     }
     x += Math_SinS(state->steeringYaw) * forward;
     z += Math_CosS(state->steeringYaw) * forward;
@@ -431,7 +473,11 @@ static void advanceBall(FormCombatActor* combat, PlayState* play, Player* player
         targetYaw = actor->shape.rot.y;
     }
     f32 pitch = Math_SinS(player->floorPitch);
-    f32 target = 2.6f * CLAMP((MIN(60.f, magnitude) * 0.8f) * 0.14f - 8.f * pitch * pitch, 0.f, player->unk_880);
+    f32 cap = player->unk_880;
+    if (player->unk_6c4 != 0.f)
+        cap = MAX(cap - player->unk_6c4 * (player->focusActor ? 0.002f : 0.008f), 2.f);
+    f32 target = magnitude != 0.f ?
+        2.6f * CLAMP((MIN(60.f, magnitude) * 0.8f) * 0.14f - 8.f * pitch * pitch, 0.f, cap) : 0.f;
     f32 horizontalSpeed = player->speedXZ;
     if (rollWallHit(combat, play, player, state))
     {

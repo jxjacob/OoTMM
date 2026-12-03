@@ -844,6 +844,17 @@ PATCH_FUNC(0x800794b0, Player_ActionToModelGroup);
 void Player_AfterSetEquipmentData(PlayState* play)
 {
     Player* player = GET_PLAYER(play);
+    u8 form = OotPlayerForm();
+    if (form != ITEM_NONE)
+    {
+        int boots = form == ITEM_OOT_FORM_ZORA && gOotFormZoraSink;
+        player->currentTunic = form == ITEM_OOT_FORM_GORON ? 1 : form == ITEM_OOT_FORM_ZORA ? 2 : 0;
+        if (player->currentBoots != boots)
+        {
+            player->currentBoots = boots;
+            ((void (*)(PlayState*, Player*))0x80079200)(play, player);
+        }
+    }
     if (player->rightHandType != 0xd && /* PLAYER_MODELTYPE_RH_OCARINA */
         player->rightHandType != 0xe && /* PLAYER_MODELTYPE_RH_OOT */
         (player->heldItemAction == 0x1c || /* PLAYER_IA_OCARINA_FAIRY */

@@ -874,6 +874,7 @@ static s16 KaleidoScope_RepeatOwlWarpStick(s16 stick, s16* timer, s16* state)
 }
 
 static u8 sFormGreyIcons[ITEM_OOT_CUSTOM_MIN / 8 + 1];
+u8 gOotFormEquipLocked;
 
 void KaleidoScope_BeforeUpdate(PlayState* play)
 {
@@ -887,6 +888,7 @@ void KaleidoScope_BeforeUpdate(PlayState* play)
     MessageContext* msgCtx = &play->msgCtx;
     Input* input = &play->state.input[0];
     u8 form = OotPlayerForm();
+    gOotFormEquipLocked = form != ITEM_NONE;
     if (pauseCtx->state == PAUSE_STATE_INIT)
         memset(sFormGreyIcons, 0, sizeof(sFormGreyIcons));
     if (form != ITEM_NONE && pauseCtx->state == PAUSE_STATE_MAIN &&

@@ -7,6 +7,9 @@
 #include <combo/global.h>
 #include <combo/draw.h>
 #include <combo/inventory.h>
+#if defined(GAME_OOT)
+#include <combo/oot/form.h>
+#endif
 
 #include "combo/age.h"
 
@@ -67,7 +70,11 @@ static int canUseDpadItem(PlayState* play, s16 itemId, int flags)
     /* Boots */
 #if defined(GAME_OOT)
     if (itemId == ITEM_OOT_BOOTS_IRON || itemId == ITEM_OOT_BOOTS_HOVER)
+    {
+        if (OotForm_ItemBlocked(itemId))
+            return 0;
         isEquip = 1;
+    }
     if ((itemId == ITEM_OOT_OCARINA_FAIRY || itemId == ITEM_OOT_OCARINA_TIME) && play->interfaceCtx.restrictions.ocarina)
         return 0;
 #endif

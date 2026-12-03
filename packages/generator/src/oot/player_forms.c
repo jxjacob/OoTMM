@@ -141,7 +141,10 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
 
 int OotForm_ItemBlocked(u8 item)
 {
-    return OotPlayerForm() != ITEM_NONE && (sFormControls.blockedItems[item >> 3] & (1 << (item & 7)));
+    if (OotPlayerForm() == ITEM_NONE)
+        return 0;
+    return (item >= ITEM_OOT_TUNIC_KOKIRI && item <= ITEM_OOT_BOOTS_HOVER) ||
+        (sFormControls.blockedItems[item >> 3] & (1 << (item & 7)));
 }
 
 static FormAnim formIdle(Player* player)

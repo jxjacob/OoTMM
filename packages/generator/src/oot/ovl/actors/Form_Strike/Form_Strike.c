@@ -20,6 +20,7 @@ static void FlowerPlacer_Draw(PlayState*);
 void comboEnemySfxPosition(Vec3f*, u16);
 void Scene_SetRenderModeXlu(PlayState* play, s32 index, u32 flags);
 int Form_GoronTransition(PlayState* play);
+int Form_GoronRollHitActive(PlayState* play);
 void Form_AfterGoronRoll(FormCombatActor* combat, PlayState* play, Player* player);
 void Form_ZoraEffectsUpdate(PlayState* play, Player* player, FormCombatActor* combat);
 void Form_ZoraEffectsDestroy(PlayState* play);
@@ -197,6 +198,7 @@ static void hit(FormStrike* this, PlayState* play, Player* p, u32 flags, u8 mmAt
     this->attack.dim.pos.z = pos.z;
     this->attack.dim.radius = radius;
     this->attack.dim.height = height;
+    this->attack.dim.yShift = 0;
     CollisionCheck_SetAT(play, &play->colChkCtx, &this->attack.base);
 }
 
@@ -1217,7 +1219,6 @@ static int goronRoll(FormStrike* this, PlayState* play, Player* p, Input* input)
     if (this->base.action != FORM_ACTION_GORON_POUND) {
         if (!(input->press.button & B_BUTTON) || !(a->bgCheckFlags & BGCHECKFLAG_GROUND) || OotForm_GoronSpikes()) {
             finish(this, play, p);
-            hit(this, play, p, DMG_SLASH_KOKIRI, OotForm_GoronSpikes() ? 14 : 26, 25, 50, 0.f, 1);
             return 1;
         }
         this->base.action = FORM_ACTION_GORON_POUND;
@@ -2132,6 +2133,11 @@ static void afterPlayerUpdate(FormCombatActor* combat, PlayState* play, Player* 
             p->actor.gravity = -0.8f;
     }
     Form_AfterGoronRoll(combat, play, p);
+    if (form == ITEM_OOT_FORM_GORON && combat->action == FORM_ACTION_IDLE && Form_GoronRollHitActive(play))
+    {
+        hit(this, play, p, DMG_SLASH_KOKIRI, OotForm_GoronSpikes() ? 14 : 26, 25, p->cylinder.dim.height, 0.f, 1);
+        this->attack.dim.yShift = p->cylinder.dim.yShift;
+    }
     Form_GuardAfter(combat, play, p);
     if (combat->afterDeityUpdate)
         combat->afterDeityUpdate(combat, play, p);
@@ -2611,6 +2617,8 @@ static void drawGoronRoll(FormCombatActor* combat, PlayState* play, Player* p, c
     actor->focus.pos.y += 24.f;
     for (unsigned i = 0; i < PLAYER_BODYPART_MAX; ++i)
         p->bodyPartsPos[i] = actor->world.pos;
+    p->bodyPartsPos[PLAYER_BODYPART_HEAD].y += 24.f;
+    p->bodyPartsPos[PLAYER_BODYPART_WAIST].y += 60.f;
     actor->shape.feetPos[0] = actor->shape.feetPos[1] = actor->world.pos;
 
     OPEN_DISPS(play->state.gfxCtx);

@@ -2287,7 +2287,7 @@ function defaultEnemyDamagePolicy(source: Game, target: Game): DamagePolicy {
     goronPunch: { hit: ['hammer', 'hammerJump'] },
     fireArrow: { hit: ['fireArrow', 'fireMagic'], fallback: 'fireArrow' },
     horse: 'giantSlash', thrownObject: 'stick',
-    goronSpikes: 'kokiriSlash', roll: 'kokiriSlash', dekuSpin: 'stick',
+    goronSpikes: 'kokiriSlash', roll: null, dekuSpin: 'stick',
     dekuLaunch: 'hammerJump', zoraPunch: { hit: ['kokiriSlash', 'kokiriJump'], fallback: 'kokiriSlash' },
     zoraBarrier: 'lightMagic', swordBeam: 'giantSlash', powderKeg: 'explosive',
     unknown6: null, unknown18: null, unknown27: null, unknown28: null, unknown30: null,

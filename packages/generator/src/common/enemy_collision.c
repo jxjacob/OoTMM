@@ -768,6 +768,11 @@ s32 comboEnemyCollisionHit(PlayState* play, Collider* at, ColliderElement* atEle
         return 0;
     sourceAt = comboEnemyUsesSourceDamage(at->actor);
 #if defined(GAME_OOT)
+    if (!sourceAc && ac->actor && at->actor && at->actor->id == ACTOR_OOT_FORM_STRIKE &&
+        ((FormCombatActor*)at->actor)->mmAttack == 26 &&
+        (ac->actor->category == ACTORCAT_ENEMY || ac->actor->category == ACTORCAT_BOSS ||
+         (ac->actor->flags & ACTOR_FLAG_HOSTILE)))
+        return 0;
     if (sourceAc && enemyMmAttackPower(at->actor, atElem))
     {
         u32 effect;

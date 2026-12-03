@@ -82,7 +82,12 @@ void CollisionCheck_ApplyDamageCustom(PlayState* play, CollisionCheckContext* co
                 break;
         }
 
-        entry = CollisionCheck_GetDamageTableEntry(tbl, i);
+        if (i == 8 && elem->acHit && elem->acHit->actor &&
+            elem->acHit->actor->id == ACTOR_OOT_FORM_STRIKE &&
+            ((FormCombatActor*)elem->acHit->actor)->mmAttack == 14)
+            entry = tbl->attack[i];
+        else
+            entry = CollisionCheck_GetDamageTableEntry(tbl, i);
         damage = entry & 0xf;
         col->actor->colChkInfo.damageEffect = (entry >> 4) & 0xf;
     }
