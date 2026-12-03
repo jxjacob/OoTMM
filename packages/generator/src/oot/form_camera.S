@@ -76,10 +76,31 @@ PATCH_START 0x800486b4
   jal OotForm_CameraSpeed
 PATCH_END
 
-/* Use the form's movement preset only for the active camera and mode.
- * Normal1 and Parallel1 use t1 for the native table; Jump3 uses t5. */
-OotForm_SwimCameraData:
-  or    t1,t5,zero
+OotForm_RunMovementCamera:
+  lui   t0,%hi(gOotMovementCamera)
+  lw    t0,%lo(gOotMovementCamera)(t0)
+  bne   t0,s0,.LordinaryCamera
+   nop
+  CHECK_MOVEMENT_SETTING .LordinaryCamera
+  lui   t0,%hi(gOotMovementCameraMode)
+  lh    t1,0x144(s0)
+  lh    t0,%lo(gOotMovementCameraMode)(t0)
+  bne   t0,t1,.LordinaryCamera
+   lui  t0,%hi(gOotMovementCameraUpdate)
+  lw    t0,%lo(gOotMovementCameraUpdate)(t0)
+  beqz  t0,.LordinaryCamera
+   lui  t1,%hi(gOotMovementView)
+  lh    a1,%lo(gOotMovementView)(t1)
+  jr    t0
+   or   a2,t9,zero
+.LordinaryCamera:
+  jr    t9
+   nop
+
+PATCH_START 0x80048a30
+  jal OotForm_RunMovementCamera
+PATCH_END
+
 OotForm_FlowerNormalData:
   b     .LflowerCameraRead
    or   t2,zero,zero
@@ -97,7 +118,10 @@ OotForm_FlowerParallelData:
   lh    t0,%lo(gOotMovementCameraMode)(t0)
   bne   t0,t2,.LflowerCameraReturn
    lui  t0,%hi(gOotMovementCameraData)
-  lw    v0,%lo(gOotMovementCameraData)(t0)
+  lw    t0,%lo(gOotMovementCameraData)(t0)
+  beqz  t0,.LflowerCameraReturn
+   nop
+  or    v0,t0,zero
 .LflowerCameraReturn:
   jr ra
    nop
@@ -109,13 +133,6 @@ PATCH_START 0x8003a344
   jal OotForm_FlowerParallelData
 PATCH_END
 
-PATCH_START 0x8003bc94
-  jal OotForm_SwimCameraData
-PATCH_END
-
-/* Use MM's banking and pitch only while the matching form view is live.
- * Jump3's prior at-to-eyeNext pitch is a1; its newly measured pitch is
- * at sp+0xac. Native calls retain the values from their delay slots. */
 OotForm_TravelBank:
   CHECK_MOVEMENT_SETTING .LtravelBankNative
   lh    t0,0x144(s0)
@@ -134,29 +151,8 @@ OotForm_TravelBank:
   j     0x80035724 /* Camera_LERPCeilS */
    nop
 
-OotForm_TravelSwimPitch:
-  CHECK_MOVEMENT_SETTING .LtravelPitchNative
-  lh    t0,0x144(s0)
-  bnez  t0,.LtravelPitchNative
-   nop
-  lui   t0,%hi(gOotMovementCamera)
-  lw    t0,%lo(gOotMovementCamera)(t0)
-  bne   t0,s0,.LtravelPitchNative
-   lui  t0,%hi(gOotTravelAngle)
-  lw    t0,%lo(gOotTravelAngle)(t0)
-  beqz  t0,.LtravelPitchNative
-   nop
-  jr    t0
-   lh   a3,0xac(sp)
-.LtravelPitchNative:
-  j     0x8003822c /* Camera_CalcDefaultPitch */
-   nop
-
 PATCH_START 0x80039438
   jal OotForm_TravelBank
-PATCH_END
-PATCH_START 0x8003c118
-  jal OotForm_TravelSwimPitch
 PATCH_END
 
 /* Camera_Parallel1 has computed both previous spherical directions

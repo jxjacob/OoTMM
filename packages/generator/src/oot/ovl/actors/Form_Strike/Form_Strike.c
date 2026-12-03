@@ -8,6 +8,7 @@
 #include <combo/effect.h>
 #include <combo/player.h>
 #include "Form_Deku.h"
+#include "Form_CameraSwing.h"
 #include <combo/custom.h>
 #include <combo/global.h>
 
@@ -40,6 +41,12 @@ typedef struct {
     u8 punchSound;
     u8 swordMove;
     u8 slashCount;
+    struct {
+        MtxF matrix;
+        u32 frame;
+        u8 active;
+    } poundEcho[4];
+    u8 poundEchoIndex;
     s8 swordActive;
     s8 swordComboTimer;
     u8 swordCharging;
@@ -59,7 +66,6 @@ typedef struct {
     f32 burrowDepth;
     f32 burrowVelocity;
     f32 glideSpeed;
-    f32 poundVelocity;
     s16 glideYaw;
     s16 tilt;
     s16 petalSpeed;
@@ -1200,8 +1206,7 @@ static void goronPoundImpact(FormStrike* this, PlayState* play, Player* p)
     Actor_SpawnFloorDustRing(play, actor, &actor->world.pos, 20.f, 7, 2.f, 160, 20, 1);
     Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_GORON_IMPACT,
         actor->world.pos.x, actor->floorHeight, actor->world.pos.z, 0, 0, 0, 0);
-    this->timer = 10;
-    OotForm_GoronPoundPose(1);
+    this->timer = this->base.roll->poundHold + 1;
 }
 
 static int skipBodyCollision(FormCombatActor* combat, PlayState* play, Player* p)
@@ -1221,8 +1226,6 @@ static void afterPoundMove(Actor* actor, PlayState* play, Player* p)
         finish(this, play, p);
         return;
     }
-    if (a->bgCheckFlags & BGCHECKFLAG_CEILING)
-        this->poundVelocity = MIN(0.f, this->poundVelocity);
     if (a->bgCheckFlags & BGCHECKFLAG_GROUND) {
         if (!this->timer) goronPoundImpact(this, play, p);
         p->meleeWeaponAnimation = PLAYER_MWA_HAMMER_FORWARD;
@@ -1248,24 +1251,11 @@ static int goronRoll(FormStrike* this, PlayState* play, Player* p, Input* input)
         }
         this->base.action = FORM_ACTION_GORON_POUND;
         this->timer = 0;
-        this->poundVelocity = 14.f;
-        a->bgCheckFlags &= ~(BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH);
-        p->fallStartHeight = a->world.pos.y;
-        OotForm_GoronPoundPose(0);
+        this->base.roll->poundStart = 1;
         Actor_PlaySfx(a, NA_SE_PL_JUMP + (p->floorSfxOffset & 15));
         comboEnemySfxActor(a, 0x68c0);
         comboEnemySfxActor(a, 0x08e1);
     }
-    if (this->timer) this->poundVelocity = 0.f;
-    else if (this->poundVelocity > 0.f)
-        this->poundVelocity = MAX(0.f, this->poundVelocity - 1.4f);
-    else if (this->poundVelocity > -1.f)
-        this->poundVelocity -= 0.2f;
-    else this->poundVelocity = MAX(-20.f, this->poundVelocity - 10.f);
-    a->velocity.y = this->poundVelocity;
-    a->gravity = 0.f;
-    a->minVelocityY = -20.f;
-    p->speedXZ = a->speed = 0.f;
     return 1;
 }
 
@@ -2181,20 +2171,6 @@ static void afterPlayerUpdate(FormCombatActor* combat, PlayState* play, Player* 
 
 static u8 sGoronTorsoScaled;
 
-#define FLOWER_CAMERA_UNITS(x) ((s16)((x) * (42.4f / 39.2f) + ((x) >= 0 ? .5f : -.5f)))
-static const s16 sFlowerFlyCamera[] = {
-    FLOWER_CAMERA_UNITS(-80),0, FLOWER_CAMERA_UNITS(280),1, FLOWER_CAMERA_UNITS(320),2,
-    40,3, 20,4, 12,5, 40,6, 80,7, 80,8, 1,9,
-};
-static const s16 sFlowerHideCamera[] = {
-    FLOWER_CAMERA_UNITS(100),0, FLOWER_CAMERA_UNITS(300),1, 40,3, 0,10, 4,4, 5,5,
-    80,7, 60,8, (s16)0xff22,9, FLOWER_CAMERA_UNITS(100),11, 80,12,
-};
-static const s16 sFlowerFlyZCamera[] = {
-    FLOWER_CAMERA_UNITS(-70),0, FLOWER_CAMERA_UNITS(350),1, 10,3, 0,10, 5,4, 5,5,
-    70,7, 90,8, 0x200e,9, FLOWER_CAMERA_UNITS(-70),11, 90,12,
-};
-
 #define GORON_CAMERA_UNITS(x) ((s16)((x) * (40.8f / 37.4f) + ((x) >= 0 ? .5f : -.5f)))
 static const s16 sGoronDashCamera[] = {
     GORON_CAMERA_UNITS(50),0, GORON_CAMERA_UNITS(160),1, GORON_CAMERA_UNITS(255),2,
@@ -2207,14 +2183,10 @@ static const s16 sGoronJumpCamera[] = {
 static const s16 sZoraDashCamera[] = {
     50,0, 160,1, 255,2, -2,3, 12,4, 10,5, 40,6, 92,7, 88,8, 1,9,
 };
-static const s16 sZoraWaterDashCamera[] = {
-    -40,0, 180,1, 200,2, 5,3, 20,4, 5,5, 40,6, 80,7, 35,8, 4,9,
-};
 static s16 sTravelYawDelta;
 
 static struct {
-    int hold, turn, idle;
-    s16 yaw;
+    int idle;
     f32 distance, speed, radialRate, pitchRate, yawRate;
     Vec3f at;
 } sMovementView;
@@ -2223,52 +2195,6 @@ static s16 flowerCameraStep(s16 target, s16 current, f32 rate, int threshold)
 {
     s16 diff = target - current;
     return ABS(diff) >= threshold ? current + (s16)(diff / rate + .5f) : target;
-}
-
-static Vec3f flowerParallelEye(Vec3f* at, VecSphGeo* eye, VecSphGeo* old)
-{
-    Camera* cam = gOotMovementCamera;
-    int hide = gOotMovementCameraData == sFlowerHideCamera;
-    f32 height = Player_GetHeight((Player*)cam->focalActor);
-    f32 normalized = .8f * height + 13.6f;
-    f32 distance = (hide ? 3.f : 3.5f) * normalized;
-    s16 pitch = hide ? 7282 : 1820;  
-    if (!hide) {
-        Vec3f focus = cam->focalActorPosRot.pos;
-        focus.y += height - .7f * normalized;
-        at->x = sMovementView.at.x + (focus.x - sMovementView.at.x) * cam->xzOffsetUpdateRate;
-        at->z = sMovementView.at.z + (focus.z - sMovementView.at.z) * cam->xzOffsetUpdateRate;
-        at->y = sMovementView.at.y + (focus.y - sMovementView.at.y) * cam->yOffsetUpdateRate;
-        cam->playerToAtOffset = (Vec3f){ at->x - cam->focalActorPosRot.pos.x, at->y - cam->focalActorPosRot.pos.y,
-                                        at->z - cam->focalActorPosRot.pos.z };
-    }
-    if (sMovementView.turn || hide)
-        sMovementView.yaw = cam->focalActorPosRot.rot.y + 0x8000;
-    if (sMovementView.hold) {
-        --sMovementView.hold;
-        *eye = old[1];
-        cam->stateFlags &= ~(1 << 5);
-    } else if (sMovementView.turn) {
-        int turn = sMovementView.turn--;
-        int triangle = turn * (turn + 1) / 2;
-        eye->yaw = old[1].yaw + (s16)(sMovementView.yaw - old[1].yaw) / triangle * turn;
-        eye->pitch = old[1].pitch + (s16)(pitch - old[1].pitch) / triangle * turn;
-        cam->stateFlags |= 1 << 5;
-    } else {
-        if (!hide) {
-            f32 ratio = MIN(cam->speedRatio, 1.f);
-            pitch = eye->pitch * ratio + pitch * (1.f - ratio);
-        }
-        eye->yaw = flowerCameraStep(sMovementView.yaw, old[0].yaw, MAX(1.f, cam->yawUpdateRateInv), 200);
-        eye->pitch = flowerCameraStep(pitch, old[0].pitch, MAX(1.f, cam->pitchUpdateRateInv), 5);
-        eye->pitch = CLAMP(eye->pitch, -5460, 14500);
-    }
-    if (fabsf(distance - sMovementView.distance) < .1f)
-        sMovementView.distance = distance;
-    else
-        sMovementView.distance += (distance - sMovementView.distance) / MAX(1.f, cam->rUpdateRateInv);
-    eye->r = cam->dist = sMovementView.distance;
-    return ((Vec3f (*)(Vec3f*, VecSphGeo*))0x800359a8)(at, eye);
 }
 
 static f32 flowerAttenuation(f32 range, f32 x)
@@ -2292,10 +2218,9 @@ static Vec3f formMovementNormalEye(Vec3f* at, VecSphGeo* eye, VecSphGeo* old)
     f32 accelWeight = MIN(1.f, SQ(acceleration));
     f32 normalized = Player_GetHeight((Player*)cam->focalActor) * .8f + 13.6f;
     const s16* data = gOotMovementCameraData;
-    int flower = data == sFlowerFlyCamera;
     int jump = data == sGoronJumpCamera;
-    f32 minDist = (flower ? 2.8f : 1.6f) * normalized;
-    f32 maxDist = (flower ? 3.2f : jump ? 4.f : 2.55f) * normalized;
+    f32 minDist = 1.6f * normalized;
+    f32 maxDist = (jump ? 4.f : 2.55f) * normalized;
     sMovementView.speed = cam->xzSpeed;
     if (ratio < .01f || sMovementView.idle > 1200)
         sMovementView.idle = MAX(-1200, sMovementView.idle - 1);
@@ -2306,7 +2231,7 @@ static Vec3f formMovementNormalEye(Vec3f* at, VecSphGeo* eye, VecSphGeo* old)
     f32 actual = Math_Vec3f_DistXYZ(at, &cam->eyeNext);
     f32 target = CLAMP(actual, minDist, maxDist);
     if (sMovementView.idle < 0) {
-        target = flower ? 80.f : 115.f;
+        target = 115.f;
         sMovementView.radialRate = flowerCameraLerp(sMovementView.radialRate, 1000.f, .5f, .1f);
     } else if (actual > 1.2f * maxDist) {
         sMovementView.radialRate = MAX(10.f, 20.f * maxDist / actual);
@@ -2316,7 +2241,7 @@ static Vec3f formMovementNormalEye(Vec3f* at, VecSphGeo* eye, VecSphGeo* old)
     sMovementView.distance = flowerCameraLerp(sMovementView.distance, target, 1.f / sMovementView.radialRate, .1f);
     cam->dist = eye->r = sMovementView.distance;
     Vec3f offset = cam->playerToAtOffset;
-    offset.y -= Player_GetHeight((Player*)cam->focalActor) + (flower ? -.8f : jump ? -.1f : .5f) * normalized;
+    offset.y -= Player_GetHeight((Player*)cam->focalActor) + (jump ? -.1f : .5f) * normalized;
     f32 separation = sqrtf(SQ(offset.x) + SQ(offset.y) + SQ(offset.z));
     f32 smoothing = .5f * (ratio + MIN(1.f, separation / (minDist + maxDist)));
     sMovementView.yawRate = flowerCameraLerp(sMovementView.yawRate, data[8] * (1.f - .7f * accelWeight), smoothing, .1f);
@@ -2339,21 +2264,32 @@ static Vec3f formMovementNormalEye(Vec3f* at, VecSphGeo* eye, VecSphGeo* old)
             eye->pitch = flowerCameraStep(pitch, old->pitch, MAX(1.f, sMovementView.pitchRate) / step, 5);
         eye->pitch = CLAMP(eye->pitch, -14000, 14000);
     }
-    if (!flower)
-        sTravelYawDelta = Math_Atan2S(cam->eye.z - sMovementView.at.z, cam->eye.x - sMovementView.at.x) - eye->yaw;
+    sTravelYawDelta = Math_Atan2S(cam->eye.z - sMovementView.at.z, cam->eye.x - sMovementView.at.x) - eye->yaw;
     return ((Vec3f (*)(Vec3f*, VecSphGeo*))0x800359a8)(at, eye);
 }
 
 static s16 travelAngle(Camera* camera, s16 previous, s16 pitchTarget, s16 geometryPitch)
 {
-    if (gOotMovementCameraData == sZoraWaterDashCamera) {
-        f32 weight = MIN(1.f, camera->speedRatio * 1.3f);
-        s16 target = geometryPitch * weight + pitchTarget * (1.f - weight);
-        return flowerCameraStep(target, previous, 1.f + camera->pitchUpdateRateInv * (1.f - weight), 5);
-    }
     f32 turn = Math_SinS(sTravelYawDelta);
     s16 target = turn * turn * turn * 10000.f + (Rand_ZeroOne() - .5f) * 500.f * camera->speedRatio;
     return flowerCameraStep(target, camera->roll, 10.f, 5);
+}
+
+static s32 (*sTravelCameraAction)(Camera*, s16);
+
+static u32 sTravelCameraFrame;
+
+static s32 runTravelCamera(Camera* camera, s16 view, s32 (*nativeUpdate)(Camera*))
+{
+    Player* player = GET_PLAYER(camera->play);
+    if (sTravelCameraFrame != camera->play->gameplayFrames || player->csAction ||
+        camera != GET_ACTIVE_CAM(camera->play) || camera->focalActor != &player->actor) {
+        camera->animState = 0;
+        gOotMovementCamera = NULL;
+        gOotMovementCameraUpdate = NULL;
+        return nativeUpdate(camera);
+    }
+    return Form_RunTravelCamera(camera, view, sTravelCameraAction);
 }
 
 static s16 formMovementCameraMode(FormCombatActor* combat, Camera* camera, s16 mode)
@@ -2361,62 +2297,83 @@ static s16 formMovementCameraMode(FormCombatActor* combat, Camera* camera, s16 m
     FormStrike* this = (FormStrike*)combat;
     Player* p = GET_PLAYER(camera->play);
     const s16* data = NULL;
+    s32 (*update)(Camera*, s16) = NULL;
+    s16 view = 0;
+    s16 engineMode = 0;
+    int swimAir = 0;
+    int aimResolved = 0;
     int field = camera->setting == CAM_SET_NORMAL0 || camera->setting == CAM_SET_NORMAL1 ||
         camera->setting == CAM_SET_NORMAL2 || camera->setting == CAM_SET_NORMAL4 ||
         camera->setting == CAM_SET_DUNGEON0 || camera->setting == CAM_SET_DUNGEON1 || camera->setting == CAM_SET_DUNGEON2;
-    if (field && camera == GET_ACTIVE_CAM(camera->play) && camera->focalActor == &p->actor &&
-        OotPlayerForm() == ITEM_OOT_FORM_DEKU && !p->focusActor && !p->csAction &&
-        (mode == 0 || mode == 1 || mode == 13 || mode == 16 || mode == 18)) {
-        if (combat->action == FORM_ACTION_BURROW && this->burrowDepth < -1500.f)
-            data = sFlowerHideCamera;
-        else if ((combat->action == FORM_ACTION_GLIDE || combat->action == FORM_ACTION_GLIDE_STRUGGLE ||
-                  (combat->action == FORM_ACTION_LAUNCH && this->charge >= 10)) && p->actor.velocity.y < 0.f)
-            data = p->stateFlags1 & (PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE) ?
-                sFlowerFlyZCamera : sFlowerFlyCamera;
+    int water = camera->setting == CAM_SET_NORMAL3;
+    int active = camera == GET_ACTIVE_CAM(camera->play) && camera->focalActor == &p->actor && !p->csAction;
+    int moving = mode == 0 || mode == 1 || mode == 13 || mode == 16 || mode == 18;
+    if (active && field && moving && !p->focusActor && OotPlayerForm() == ITEM_OOT_FORM_DEKU) {
+        if (combat->action == FORM_ACTION_BURROW && this->burrowDepth < -1500.f) {
+            update = Form_UpdateFlowerCamera;
+            view = 3;
+            engineMode = 1;
+        } else if ((combat->action == FORM_ACTION_GLIDE || combat->action == FORM_ACTION_GLIDE_STRUGGLE ||
+                    (combat->action == FORM_ACTION_LAUNCH && this->charge >= 10)) && p->actor.velocity.y < 0.f) {
+            update = Form_UpdateFlowerCamera;
+            engineMode = !!(p->stateFlags1 & (PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE));
+            view = engineMode ? 2 : 1;
+        }
     }
-    int flower = data != NULL;
-    int swimAir = 0;
-    if (!flower && (field || camera->setting == CAM_SET_NORMAL3) && camera == GET_ACTIVE_CAM(camera->play) &&
-        camera->focalActor == &p->actor && !p->csAction &&
-        (mode == 0 || mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 16 || mode == 18)) {
+    if (active && (field || water) && (moving || mode == 2 || mode == 4)) {
         if (field && OotForm_GoronSpikes())
             data = p->actor.bgCheckFlags & BGCHECKFLAG_GROUND ? sGoronDashCamera : sGoronJumpCamera;
         if (OotPlayerForm() == ITEM_OOT_FORM_ZORA && combat->swimState) {
             const FormZoraSwimState* swim = combat->swimState;
             swimAir = swim->phase == FORM_SWIM_AIR;
-            if (!swimAir && (swim->phase == FORM_SWIM_FAST ||
-                             (swim->phase == FORM_SWIM_START && swim->frame >= 13.f)))
-                data = camera->setting == CAM_SET_NORMAL3 ? sZoraWaterDashCamera : sZoraDashCamera;
+            int dash = swim->phase == FORM_SWIM_FAST || (swim->phase == FORM_SWIM_START && swim->frame >= 13.f);
+            if (water && (dash || swimAir)) {
+                update = Form_UpdateSwimCamera;
+                view = swimAir ? 2 : 1;
+            } else if (field && dash) {
+                data = sZoraDashCamera;
+            } else if (water && !p->focusActor && moving && !combat->aiming) {
+                s16 aimMode = Form_AimCameraMode(combat, camera, mode);
+                aimResolved = 1;
+                if (aimMode == mode) {
+                    engineMode = !!(p->stateFlags1 & (PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE));
+                    update = engineMode ? Form_UpdateFlowerCamera : Form_UpdateSwimCamera;
+                    view = engineMode ? 4 : 0;
+                } else {
+                    mode = aimMode;
+                }
+            }
         }
     }
-    if (gOotMovementCamera == camera && gOotMovementCameraData != data)
+    int changed = gOotMovementCameraData != data || sTravelCameraAction != update ||
+        gOotMovementView != view || gOotMovementCameraSetting != camera->setting;
+    if ((gOotMovementCamera == camera && changed) || ((data || update) && gOotMovementCamera != camera))
         camera->animState = 0;
-    if (data && gOotMovementCamera != camera)
-        camera->animState = 0;
-    if (data && (data != gOotMovementCameraData || camera != gOotMovementCamera)) {
-        sMovementView.hold = data == sFlowerHideCamera ? 20 : 0;
-        sMovementView.turn = data == sFlowerHideCamera ? 6 : 20;
+    if (data && (changed || gOotMovementCamera != camera)) {
         sMovementView.idle = 1300;
         sMovementView.speed = camera->xzSpeed;
         sMovementView.pitchRate = MAX(1.f, camera->pitchUpdateRateInv);
         sMovementView.radialRate = MAX(1.f, camera->rUpdateRateInv);
         sMovementView.yawRate = MAX(1.f, camera->yawUpdateRateInv);
-        sMovementView.distance = !flower || data == sFlowerFlyCamera ? camera->dist : MIN(camera->dist, data == sFlowerHideCamera ? 254.4f : 296.8f);
+        sMovementView.distance = camera->dist;
     }
     sMovementView.at = camera->at;
-    gOotTravelAngle = data && !flower ? travelAngle : NULL;
-    gOotMovementEye = !data || data == sZoraWaterDashCamera ? NULL :
-        flower && data != sFlowerFlyCamera ? flowerParallelEye : formMovementNormalEye;
+    gOotTravelAngle = data ? travelAngle : NULL;
+    gOotMovementEye = data ? formMovementNormalEye : NULL;
     gOotMovementCameraData = data;
-    gOotMovementCamera = data ? camera : NULL;
-    if (data) {
+    sTravelCameraFrame = camera->play->gameplayFrames;
+    sTravelCameraAction = update;
+    gOotMovementCameraUpdate = update ? runTravelCamera : NULL;
+    gOotMovementView = view;
+    gOotMovementCamera = data || update ? camera : NULL;
+    if (gOotMovementCamera) {
         gOotMovementCameraSetting = camera->setting;
-        gOotMovementCameraMode = flower && data != sFlowerFlyCamera ? 1 : 0;
-        return gOotMovementCameraMode;
+        gOotMovementCameraMode = engineMode;
+        return engineMode;
     }
     if (swimAir && Camera_CheckValidMode(camera, 16))
         return 16;
-    return Form_AimCameraMode(combat, camera, mode);
+    return aimResolved ? mode : Form_AimCameraMode(combat, camera, mode);
 }
 
 void Form_DrawFlowerBud(PlayState* play, f32 depth, int frames, int charge);
@@ -2666,7 +2623,9 @@ static void drawGoronRoll(FormCombatActor* combat, PlayState* play, Player* p, c
                  actor->scale.z * MAX(horizontal, vertical) * 1.15f, MTXMODE_APPLY);
     Matrix_RotateXS(roll->angle, MTXMODE_APPLY);
     Scene_SetRenderModeXlu(play, 0, 1);
-    gDPSetEnvColor(POLY_OPA_DISP++, 255, 255, 255, 255);
+    u8 red = 255.f - 175.f * roll->poundTint;
+    u8 blue = 255.f - 55.f * roll->poundTint;
+    gDPSetEnvColor(POLY_OPA_DISP++, red, red, blue, 255);
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
     gSPDisplayList(POLY_OPA_DISP++, 0x0600bdd8);
     if (roll->spikes)
@@ -2675,6 +2634,15 @@ static void drawGoronRoll(FormCombatActor* combat, PlayState* play, Player* p, c
         Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
         MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
         gSPDisplayList(POLY_OPA_DISP++, 0x0600c540);
+    }
+    if (roll->poundEcho)
+    {
+        FormStrike* strike = (FormStrike*)combat;
+        strike->poundEchoIndex = (strike->poundEchoIndex + 3) & 3;
+        Matrix_Get(&strike->poundEcho[strike->poundEchoIndex].matrix);
+        strike->poundEcho[strike->poundEchoIndex].frame = play->gameplayFrames;
+        strike->poundEcho[strike->poundEchoIndex].active = 1;
+        combat->roll->poundEcho = 0;
     }
     if (roll->spikeCharge && roll->spikes < 3)
     {
@@ -3198,6 +3166,7 @@ static void Strike_Destroy(FormStrike* this, PlayState* play)
     if (gOotMovementCamera && gOotMovementCamera == GET_ACTIVE_CAM(play))
         gOotMovementCamera->animState = 0;
     gOotMovementCamera = NULL;
+    gOotMovementCameraUpdate = NULL;
     gOotMovementCameraData = NULL;
     gOotMovementEye = NULL;
     gOotTravelAngle = NULL;
@@ -3226,10 +3195,51 @@ static void Strike_Destroy(FormStrike* this, PlayState* play)
     Collider_DestroyCylinder(play, &this->barrier);
 }
 
+static void drawPoundEchoes(FormStrike* this, PlayState* play)
+{
+    int started = 0;
+    OPEN_DISPS(play->state.gfxCtx);
+    for (unsigned i = 0; i < ARRAY_COUNT(this->poundEcho); ++i)
+    {
+        if (!this->poundEcho[i].active)
+            continue;
+        u32 age = play->gameplayFrames - this->poundEcho[i].frame;
+        if (age >= 5)
+            this->poundEcho[i].active = 0;
+        else if (age)
+        {
+            if (!started)
+            {
+                void* object = comboGetObject(0x14c | MASK_FOREIGN_OBJECT);
+                if (!object)
+                    break;
+                Matrix_Push();
+                Gfx_SetupDL25_Xlu(play->state.gfxCtx);
+                gSPSegment(POLY_XLU_DISP++, 6, object);
+                Scene_SetRenderModeXlu(play, 1, 2);
+                started = 1;
+            }
+            Matrix_Put(&this->poundEcho[i].matrix);
+            gDPPipeSync(POLY_XLU_DISP++);
+            gDPSetEnvColor(POLY_XLU_DISP++, 180, 200, 255, 255 - age * 51);
+            MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
+            gSPDisplayList(POLY_XLU_DISP++, 0x0600bdd8);
+        }
+    }
+    if (started)
+    {
+        gSPSegment(POLY_XLU_DISP++, 6, gSegments[6]);
+        Matrix_Pop();
+    }
+    CLOSE_DISPS();
+}
+
 static void Strike_Draw(FormStrike* this, PlayState* play)
 {
     if (OotPlayerForm() == ITEM_NONE)
         return;
+    if (OotPlayerForm() == ITEM_OOT_FORM_GORON)
+        drawPoundEchoes(this, play);
     flowerFragmentDraw(this, play);
     Form_GroundEffectsDraw(play);
 }

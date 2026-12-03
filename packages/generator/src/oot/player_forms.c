@@ -91,6 +91,7 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
         if (gOotMovementCamera == GET_ACTIVE_CAM(play))
             gOotMovementCamera->animState = 0;
         gOotMovementCamera = NULL;
+        gOotMovementCameraUpdate = NULL;
         gOotMovementCameraData = NULL;
         gOotMovementEye = NULL;
         gOotTravelAngle = NULL;
@@ -100,7 +101,7 @@ void OotForm_SetNow(PlayState* play, Player* player, u8 item)
     player->mask = 0;
     gOotFormRemainingHops = 5;
     gOotFormWaterHopActive = 0;
-    sGoronRoll.speed = 0;
+    sGoronRoll.speed = sGoronRoll.squashVelocity = 0.f;
     sGoronRoll.rolling = gOotFormZoraSink = sGoronRoll.spikeCharge = sGoronRoll.spikes = 0;
     sInstrument.closing = sInstrument.instrumentFrame = 0;
     memset(&sZoraSwim, 0, sizeof(sZoraSwim));
@@ -217,6 +218,7 @@ void OotForm_Init(PlayState* play, Player* player)
     u8 item = OotPlayerForm();
     gOotFormAimCamera = NULL;
     gOotMovementCamera = NULL;
+    gOotMovementCameraUpdate = NULL;
     gOotMovementCameraData = NULL;
     gOotMovementEye = NULL;
     gOotTravelAngle = NULL;
@@ -228,6 +230,12 @@ void OotForm_Init(PlayState* play, Player* player)
     sRollShadowDraw = NULL;
     if (gCustomSave.playerForm)
         OotForm_SetNow(play, player, formAllowed(play, item) ? item : ITEM_NONE);
+}
+
+static void stopMaskMovement(Player* player)
+{
+    player->actor.velocity = (Vec3f){0};
+    player->pushedSpeed = player->speedXZ = player->actor.speed = 0.f;
 }
 
 void OotForm_Use(PlayState* play, Player* player, u8 item)
@@ -275,27 +283,24 @@ void OotForm_Use(PlayState* play, Player* player, u8 item)
     }
     if (target != ITEM_NONE && !comboGetObject(kModels[target - ITEM_OOT_FORM_DEKU].object | MASK_FOREIGN_OBJECT))
         return;
+    if (!fast && !Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_FORM_TRANSFORM_FX,
+        player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z,
+        0, 0, 0, target))
+        return;
     OotForm_UpdateCombat(play, player, NULL);
+    stopMaskMovement(player);
     if (fast)
     {
         OotForm_SetNow(play, player, target);
         sFastHold = 3;
-        player->actor.velocity = (Vec3f){0};
-        player->pushedSpeed = player->speedXZ = player->actor.speed = 0.f;
         return;
     }
-    if (!Actor_Spawn(&play->actorCtx, play, ACTOR_OOT_FORM_TRANSFORM_FX,
-        player->actor.world.pos.x, player->actor.world.pos.y, player->actor.world.pos.z,
-        0, 0, 0, target))
-        return;
     sGoronRoll.rolling = sGoronRoll.curlFrame = sGoronRoll.spikes = sGoronRoll.spikeCharge = sZoraSwim.phase = 0;
-    player->actor.velocity.y = player->actor.speed = 0.f;
     player->actor.shape.rot.x = player->actor.shape.rot.z = 0;
     sRemovedMask = current;
     sTarget = target;
     sSkipRecovery = 0;
     sTransformFrame = 1;
-    player->speedXZ = 0.f;
 }
 
 int OotForm_CutsceneFrame(void)
@@ -375,21 +380,36 @@ int OotForm_IsClimbing(Player* player)
         player->actionFunc == OverlayAddr(0x80849e84);
 }
 
-void OotForm_GoronPoundPose(int landing)
+static int useMovementMask(PlayState* play, Player* player, Input* input)
 {
-    sGoronRoll.speed = 0.f;
-    sGoronRoll.bounce = sGoronRoll.spikeCharge = 0;
-    if (landing)
-    {
-        sGoronRoll.velocity = sGoronRoll.angle = 0;
-        sGoronRoll.squash = 0.f;
-        sGoronRoll.squashVelocity = 0.14f;
+    static const u16 buttons[] = { L_CBUTTONS, D_CBUTTONS, R_CBUTTONS };
+    if (!(input->press.button & (L_CBUTTONS | D_CBUTTONS | R_CBUTTONS)) ||
+        (input->press.button & B_BUTTON) || play->csCtx.state != CS_STATE_IDLE ||
+        play->shootingGalleryStatus || play->bombchuBowlingStatus || play->pauseCtx.state ||
+        play->msgCtx.msgMode || gSaveContext.timerState == 10 || !gSave.info.playerData.health)
+        return 0;
+
+    int inWater = !!(player->stateFlags1 & PLAYER_ACTOR_STATE_WATER);
+    if (!inWater) {
+        u32 action = (u32)player->actionFunc - (u32)OverlayAddr(0x8083e4d4);
+        if (action > 0x808405c8 - 0x8083e4d4 || player->heldItemAction != player->itemAction ||
+            Player_UsingItem(player) ||
+            !((int (*)(Player*))OverlayAddr(0x80834688))(player))
+            return 0;
     }
-    else
-    {
-        sGoronRoll.velocity = MAX(sGoronRoll.velocity, 0x1f40);
-        sGoronRoll.squashVelocity = 1.f;
+    for (int i = 0; i < ARRAY_COUNT(buttons); ++i) {
+        if (!(input->press.button & buttons[i]))
+            continue;
+        u8 item = gSave.info.equips.buttonItems[i + 1];
+        if (item < ITEM_OOT_FORM_DEKU || item > ITEM_OOT_FORM_FIERCE_DEITY ||
+            OotForm_ItemBlocked(item) || (gSaveContext.buttonStatus[i + 1] == BTN_DISABLED &&
+            !(inWater && item == ITEM_OOT_FORM_ZORA)))
+            return 0;
+        input->press.button &= ~buttons[i];
+        OotForm_Use(play, player, item);
+        return sTransformFrame || sFastHold;
     }
+    return 0;
 }
 
 void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
@@ -398,12 +418,12 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
     gOotFormAimCamera = NULL;
     if (item == ITEM_OOT_FORM_ZORA)
         player->underwaterTimer = 0;
+    if (sTransformFrame || sFastHold || sRecovery)
+        stopMaskMovement(player);
     if (sFastHold) {
         memset(input, 0, sizeof(*input));
         return;
     }
-    if (sTransformFrame || sRecovery)
-        player->actor.speed = player->speedXZ = 0.f;
     if (sTransformFrame)
     {
         transform(play, player, input);
@@ -424,19 +444,9 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
             sRecovery = 0;
         return;
     }
-    if (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) {
-        static const u16 kZoraMaskButtons[] = { L_CBUTTONS, D_CBUTTONS, R_CBUTTONS };
-        for (int i = 0; i < 3; ++i) {
-            if ((input->press.button & kZoraMaskButtons[i]) &&
-                gSave.info.equips.buttonItems[i + 1] == ITEM_OOT_FORM_ZORA) {
-                OotForm_Use(play, player, ITEM_OOT_FORM_ZORA);
-                if (sTransformFrame || sFastHold) {
-                    memset(input, 0, sizeof(*input));
-                    return;
-                }
-                break;
-            }
-        }
+    if (useMovementMask(play, player, input)) {
+        memset(input, 0, sizeof(*input));
+        return;
     }
     if (item == ITEM_NONE)
         return;
@@ -489,6 +499,10 @@ void OotForm_BeforeUpdate(PlayState* play, Player* player, Input* input)
 static void updateFormTranslation(SkelAnime* skel, Vec3f* delta, s16 angle)
 {
     ((void (*)(SkelAnime*, Vec3f*, s16))0x8008d4dc)(skel, delta, angle);
+    if (OotForm_CutsceneFrame() && skel == &GET_PLAYER(gPlay)->skelAnime) {
+        *delta = (Vec3f){0};
+        return;
+    }
     if (skel->jointTable == sPose && OotPlayerForm() == ITEM_OOT_FORM_GORON)
     {
         delta->x *= 0.74f;
@@ -765,8 +779,7 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
     CLOSE_DISPS();
     if (item == ITEM_OOT_FORM_ZORA && sDrawCombat && sDrawCombat->drawBarrier)
         sDrawCombat->drawBarrier(sDrawCombat, play, obj, old, 0);
-    int guardDrawn = sDrawCombat && sDrawCombat->drawGuard && sDrawCombat->drawGuard(sDrawCombat, play, player);
-    if (!guardDrawn && sGoronRoll.rolling && sDrawCombat && sDrawCombat->drawGoronRoll)
+    if (sGoronRoll.rolling && sDrawCombat && sDrawCombat->drawGoronRoll)
     {
         if (!sRollShadowDraw && player->actor.shape.shadowDraw)
         {
@@ -777,7 +790,7 @@ int OotForm_Draw(PlayState* play, Player* player, Vec3s* joints, s32 lod)
         }
         sDrawCombat->drawGoronRoll(sDrawCombat, play, player, &sGoronRoll);
     }
-    else if (!guardDrawn)
+    else if (!(sDrawCombat && sDrawCombat->drawGuard && sDrawCombat->drawGuard(sDrawCombat, play, player)))
         SkelAnime_DrawFlexLod(play, SEGMENTED_TO_VIRTUAL(skel->sh.segment), sAnimation ? sPose : joints,
                           skel->dListCount, formLimb, formPostLimb, &player->actor, lod);
     gSegments[6] = old;

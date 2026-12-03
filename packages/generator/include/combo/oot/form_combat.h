@@ -34,7 +34,13 @@ typedef struct {
     s16 driftAngle;
     s16 driftYaw;
     u8 inputLock;
+    u8 poundStart;
+    u8 poundHold;
+    u8 poundEcho;
+    f32 poundTint;
 } FormGoronRollState;
+
+s16 Form_AdjustMovementStick(const Input* native, Input* adjusted);
 enum {
     FORM_SWIM_NONE, FORM_SWIM_START, FORM_SWIM_FAST, FORM_SWIM_EXIT,
     FORM_SWIM_AIR, FORM_SWIM_BONK, FORM_SWIM_ENTER, FORM_SWIM_WAIT,
@@ -45,7 +51,6 @@ typedef struct {
     f32 frame;
     f32 finScale;
     s16 pitch;
-    s16 yaw;
     s16 bank;
     s16 bankVelocity;
     s16 bankDraw;
@@ -103,7 +108,7 @@ typedef struct FormCombatActor {
     void (*aimLimb)(struct FormCombatActor*, Player*, int, Gfx**, Vec3f*, Vec3s*);
     const ComboImportedPlayerAnimationHeader* waterPose;
     u8 waterFrame;
-    const FormGoronRollState* roll;
+    FormGoronRollState* roll;
     void (*drawGoronRoll)(struct FormCombatActor*, PlayState*, Player*, const FormGoronRollState*);
     u8 meleeRootMotion;
     void (*updateGoronRoll)(struct FormCombatActor*, PlayState*, Player*, Input*, FormGoronRollState*);
@@ -130,6 +135,8 @@ typedef struct FormCombatActor {
 } FormCombatActor;
 extern Camera* gOotFormAimCamera;
 extern Camera* gOotMovementCamera;
+extern s32 (*gOotMovementCameraUpdate)(Camera*, s16, s32 (*)(Camera*));
+extern s16 gOotMovementView;
 extern s16 (*gOotTravelAngle)(Camera*, s16, s16, s16);
 extern const s16* gOotMovementCameraData;
 extern s16 gOotMovementCameraMode;

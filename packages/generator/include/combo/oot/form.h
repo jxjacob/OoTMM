@@ -23,7 +23,6 @@ int OotForm_GoronSpikes(void);
 int OotForm_GoronRolling(void);
 int OotForm_ZoraSwimming(void);
 int OotForm_NativeRolling(Player* player);
-void OotForm_GoronPoundPose(int landing);
 int OotForm_CutsceneFrame(void);
 struct ComboImportedPlayerAnimationHeader;
 typedef const struct ComboImportedPlayerAnimationHeader* (*OotFormPoseFunc)(PlayState*, Vec3s*, const Vec3s*);

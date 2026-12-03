@@ -2827,6 +2827,10 @@ function installOotCombatRoomTimers(plan: EnemyPlan, rom: Uint8Array, addresses:
 export function patchEnemies(plan: EnemyPlan, roms: DecompressedRoms, addresses: GameAddresses, patch: Patchfile, settings: Settings, monitor?: Monitor, mmModelReserve = 0) {
   if (plan.some(row => !row.kind && !row.ootr && !row.placement))
     throw new Error('Enemy plan entry is missing its placement point');
+  const ootForms = settings.games !== 'mm' && (settings.dekuMaskOot !== 'off' || settings.goronMaskOot ||
+    settings.zoraMaskOot || settings.fierceDeityMaskOot);
+  if (ootForms || plan.some(row => row.ootr))
+    installOotEnemyNativeArena(roms.oot.rom, addresses, patch);
   installOotCombatRoomTimers(plan, roms.oot.rom, addresses, patch);
   monitor?.log('Preparing enemy models and effects');
   verifyMmRoomOverlaps(roms.mm.rom);
@@ -2917,7 +2921,6 @@ export function patchEnemies(plan: EnemyPlan, roms: DecompressedRoms, addresses:
     const sourceLayoutProof = patch.dup();
     let exactApplied = false;
     if (game === 'oot' && plan.some(row => row.ootr)) {
-      installOotEnemyNativeArena(roms.oot.rom, addresses, patch);
       installOotEnemizerRuntime(roms.oot.rom, addresses, patch);
       const lifecycle = patch.symbols.oot.get('ENEMY_NATIVE_OBJECT_LIFECYCLE_OOT_V1');
       const payloads = patch.newFiles.filter(file => file.name === 'oot/payload'), span = payloads.length === 1 ? payloads[0].vram?.oot : undefined;

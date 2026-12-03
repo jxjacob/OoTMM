@@ -37,6 +37,8 @@ void* gFormHudALabel;
 Camera* gOotFormAimCamera;
 void (*gFormAimCameraPrepare)(Camera*);
 Camera* gOotMovementCamera;
+s32 (*gOotMovementCameraUpdate)(Camera*, s16, s32 (*)(Camera*));
+s16 gOotMovementView;
 s16 (*gOotTravelAngle)(Camera*, s16, s16, s16);
 const s16* gOotMovementCameraData;
 s16 gOotMovementCameraMode;

@@ -13,10 +13,12 @@ static void playFormSfx(Player* player, u16 source)
         Player_PlaySfx(player, target);
 }
 
+static s16 sRollStickYaw;
+
 static s16 stickWorldYaw(PlayState* play, Input* input, s16 neutral)
 {
     if (input->rel.stick_x || input->rel.stick_y)
-        return play->cameraPtrs[play->activeCamId]->inputDir.y + Math_Atan2S(input->cur.stick_y, -input->cur.stick_x);
+        return play->cameraPtrs[play->activeCamId]->inputDir.y + sRollStickYaw;
     return neutral;
 }
 
@@ -168,8 +170,12 @@ static int rollWallHit(FormCombatActor* combat, PlayState* play, Player* player,
     return frontal;
 }
 
+static void updateShellSpring(FormGoronRollState* state);
+
 static void releaseBall(PlayState* play, Player* player, Input* input, FormGoronRollState* state)
 {
+    updateShellSpring(state);
+    state->squash = 0.f;
     playFormSfx(player, 0x8e7);
     rollTransition(play, player, input, state, 1);
     sCurlFrame = 0.f;
@@ -188,6 +194,7 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
     sPendingState = NULL;
     sRollHitFrame = ~0u;
     sRollInput = *input;
+    sRollStickYaw = Form_AdjustMovementStick(input, &sRollInput);
     if (state->curlFrame || state->rolling) {
         input->cur.stick_x = input->cur.stick_y = input->rel.stick_x = input->rel.stick_y = 0;
         input->cur.button &= ~Z_TRIG;
@@ -225,8 +232,8 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
     {
         int targeting = (input->cur.button & Z_TRIG) ||
             (player->stateFlags1 & (PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_PARALLEL));
-        int sideOrBack = SQ((int)input->rel.stick_x) + SQ((int)input->rel.stick_y) >= 55 * 55 &&
-            ((u16)(stickWorldYaw(play, input, actor->shape.rot.y) - actor->shape.rot.y + 0x2000) >> 14) != 0;
+        int sideOrBack = SQ((int)sRollInput.rel.stick_x) + SQ((int)sRollInput.rel.stick_y) >= 55 * 55 &&
+            ((u16)(stickWorldYaw(play, &sRollInput, actor->shape.rot.y) - actor->shape.rot.y + 0x2000) >> 14) != 0;
         int wallAction = (actor->bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
             (player->stateFlags2 & PLAYER_STATE2_0);
         if (!grounded || (player->stateFlags1 & PLAYER_ACTOR_STATE_WATER) ||
@@ -262,7 +269,8 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
             state->slip = 0.f;
             state->bank = 0;
             state->angle = state->bounce = 0;
-            state->squash = state->squashVelocity = 0.f;
+            state->squash = state->poundTint = 0.f;
+            state->poundStart = state->poundHold = 0;
             sChargedBonk = 0;
             sRunningCurl = state->speed > 0.f;
             sCurlFrame = 0.f;
@@ -458,13 +466,8 @@ static void advanceBall(FormCombatActor* combat, PlayState* play, Player* player
     Actor* actor = &player->actor;
     int grounded = !!(actor->bgCheckFlags & BGCHECKFLAG_GROUND);
     int heldA = !!(input->cur.button & A_BUTTON);
+    state->poundEcho = 0;
     updateShellSpring(state);
-    if (combat->action == FORM_ACTION_GORON_POUND)
-    {
-        state->angle += state->velocity;
-        state->squashVelocity += actor->velocity.y * 0.005f;
-        return;
-    }
     s16 targetYaw = stickWorldYaw(play, input, state->yaw);
     f32 magnitude = sqrtf(SQ((f32)input->rel.stick_x) + SQ((f32)input->rel.stick_y));
     if (magnitude < 8.f)
@@ -479,7 +482,7 @@ static void advanceBall(FormCombatActor* combat, PlayState* play, Player* player
     f32 target = magnitude != 0.f ?
         2.6f * CLAMP((MIN(60.f, magnitude) * 0.8f) * 0.14f - 8.f * pitch * pitch, 0.f, cap) : 0.f;
     f32 horizontalSpeed = player->speedXZ;
-    if (rollWallHit(combat, play, player, state))
+    if (combat->action != FORM_ACTION_GORON_POUND && rollWallHit(combat, play, player, state))
     {
         grounded = 0;
         horizontalSpeed = state->speed;
@@ -517,7 +520,52 @@ static void advanceBall(FormCombatActor* combat, PlayState* play, Player* player
     }
     s16 spin = target * 900.f;
 
-    if (grounded)
+    Math_AsymStepToF(&state->poundTint, state->poundHold ? 1.f : 0.f, 0.8f, 0.05f);
+    if (combat->action == FORM_ACTION_GORON_POUND)
+    {
+        horizontalSpeed = state->speed = 0.f;
+        if (state->poundStart)
+        {
+            state->poundStart = 0;
+            state->bounce = state->spikeCharge = 0;
+            state->velocity = MAX(state->velocity, 0x1f40);
+            state->squashVelocity = 1.f;
+            actor->velocity.y = 14.f;
+            actor->gravity = REG(68) / 100.f;
+            player->fallStartHeight = actor->world.pos.y;
+            actor->bgCheckFlags &= ~(BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH);
+            grounded = 0;
+        }
+        else if (!grounded)
+        {
+            state->driftAngle = 0;
+            Math_ScaledStepToS(&state->bank, 0, 400);
+            state->squashVelocity += actor->velocity.y * 0.005f;
+            if (actor->velocity.y > 0.f)
+            {
+                if (actor->velocity.y + actor->gravity < 0.f)
+                    actor->velocity.y = -actor->gravity;
+            }
+            else
+            {
+                state->poundHold = 10;
+                state->poundEcho = actor->velocity.y <= -1.f;
+                actor->gravity = state->poundEcho ? -10.f : -0.2f;
+            }
+        }
+        else
+        {
+            if (actor->bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH)
+                state->velocity = 0;
+            if (state->poundHold)
+            {
+                --state->poundHold;
+                state->squash = 0.f;
+                state->squashVelocity = 0.14f;
+            }
+        }
+    }
+    else if (grounded)
     {
         if (actor->bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH)
             state->slip += state->speed * 0.05f;

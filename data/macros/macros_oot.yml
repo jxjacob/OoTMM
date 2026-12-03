@@ -183,7 +183,8 @@
 "has_tunic_goron": "has_tunic_goron_strict || trick(OOT_TUNICS)"
 "has_tunic_zora": "has_tunic_zora_strict || trick(OOT_TUNICS)"
 
-"has_iron_boots": "can_form_zora || (age_boots && has_iron_boots_raw)"
+"can_equip_iron_boots": "age_boots && has_iron_boots_raw"
+"has_iron_boots": "can_form_zora || can_equip_iron_boots"
 "has_hover_boots": "age_boots && has_hover_boots_raw"
 
 "has_goron_bracelet": "can_form_goron || can_form_zora || (has_strength_raw(1))"
@@ -481,6 +482,7 @@
 "rainbow_bridge": "setting(rainbowBridge, open) || (setting(rainbowBridge, vanilla) && rainbow_bridge_vanilla) || (setting(rainbowBridge, medallions) && rainbow_bridge_medallions) || (setting(rainbowBridge, custom) && special(BRIDGE))"
 
 # Region State
+"water_temple_gate_open": "event(WATER_TEMPLE_GATE_OPEN) || setting(openDungeonsOot, Water)"
 "lake_water_control": "(setting(erBoss, none) && setting(regionState, dungeonBeaten) && event(BOSS_MORPHA)) || event(CLEAR_STATE_LAKE)"
 "is_forest_cleared": "event(BOSS_PHANTOM_GANON)"
 

@@ -647,6 +647,7 @@ void Player_UpdateWrapper(Player* this, PlayState* play)
     Input savedInput = play->state.input[0];
     Input nativeInput = savedInput;
     OotForm_BeforeUpdate(play, this, &nativeInput);
+    formInput = formInput || nativeInput.press.button != savedInput.press.button;
     if (formInput)
         play->state.input[0] = nativeInput;
     void* actionBeforeUpdate = this->actionFunc;
