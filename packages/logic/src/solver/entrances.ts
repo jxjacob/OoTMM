@@ -541,6 +541,14 @@ class WorldShuffler {
       pools[name] = { src: pe.src, dst: pe.dst, opts: descr.opts };
     }
 
+    // bodge
+    if (this.settings.dungeonBlueWarpTiedToEntrance){
+      pools["DUNGEONS"].src.delete("MM_STONE_TOWER_FROM_TEMPLE");
+      pools["DUNGEONS"].dst.delete("MM_STONE_TOWER_FROM_TEMPLE");
+      pools["DUNGEONS"].dst.delete("MM_TEMPLE_STONE_TOWER");
+      pools["DUNGEONS"].src.delete("MM_TEMPLE_STONE_TOWER");
+    }
+
     /* Remove any empty pools */
     for (const name of poolNames) {
       if (pools[name].src.size === 0) {

@@ -7,7 +7,7 @@ import type { PathfinderState } from '../pathfind';
 import { Monitor, Random, sample, shuffle, countMapAdd, countMapArray, countMapCombine, countMapRemove } from '@ootmm/core';
 import { ItemHelpers, ItemGroups, Items, makePlayerItem } from '../items';
 import { cloneWorld } from '../world';
-import { mustStartWithMasterSword } from '../helpers';
+import { mustStartWithMasterSword, isTrueDungeon, getDungeonRewardName, getDungeonBlueWarp } from '../helpers';
 import { LogicError, LogicSeedError } from '../error';
 import { exprTrue } from '../expr';
 import { isLocationChestFairy, isLocationOtherFairy, isLocationRenewable, locationData, makeLocation } from '../locations';
@@ -896,8 +896,34 @@ class LogicPassSolver {
 
     if (this.input.settings.dungeonRewardShuffle === 'dungeonBlueWarps') {
       const rewards = pool.filter(x => ItemHelpers.isDungeonReward(x.item));
-      rewardsLocations = this.worlds.map((x, i) => [...x.warpLocations].map(l => makeLocation(l, i))).flat();
-      items = [ ...items, ...rewards ];
+      if (this.input.settings.dungeonBlueWarpTiedToEntrance){
+        const lazycopy = this.worlds.map((x, i) => [...x.warpLocations].map(l => makeLocation(l, i))).flat();
+        // get mapping for entrances?
+        const allEntranceOverrides = this.worlds.map((x) => x.entranceOverrides);
+        for (const map of allEntranceOverrides) {
+          for (const [src, dst] of map){
+            // this list includes entrances mappings we dont care about so we skip them
+            if (isTrueDungeon(src)){
+              // dst = the shuffled dungeon that needs src's reward
+              let blueItem = rewards.find(x => x.item.id == getDungeonRewardName(src));
+              if (blueItem !== undefined){
+                this.place(getDungeonBlueWarp(dst)+"@0" as Location, blueItem);
+                removeItemPools(this.state.pools, blueItem);
+              }
+            }
+          }
+        }
+        // the place light med on temple of time?
+        let lightMed = rewards.find(x => x.item.id == "OOT_MEDALLION_LIGHT");
+        if (lightMed !== undefined){
+          this.place("OOT Temple of Time Medallion@0" as Location, lightMed);
+          removeItemPools(this.state.pools, lightMed);
+        }
+        // therefore skip everything else in the normal shuffle process?
+      } else {
+        rewardsLocations = this.worlds.map((x, i) => [...x.warpLocations].map(l => makeLocation(l, i))).flat();
+        items = [ ...items, ...rewards ];
+      }
     }
 
     const locations = [...songLocations, ...rewardsLocations];

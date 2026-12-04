@@ -234,6 +234,13 @@ export const SETTINGS = [{
   default: false,
   cond: (s: any) => s.logic !== 'none',
 }, {
+  key: 'hintKillOoT',
+  name: 'The Button That Kills OoT Hints',
+  category: 'hints',
+  type: 'boolean',
+  description: 'Prevent the OoT Gossip Stones from containing useful hints.',
+  default: false,
+}, {
   key: 'songs',
   name: 'Song Shuffle',
   category: 'main.shuffle',
@@ -528,6 +535,14 @@ export const SETTINGS = [{
     { value: 'anywhere', name: 'Anywhere', description: 'Can be anywhere' },
   ],
   default: 'dungeonBlueWarps'
+},{
+  key: 'dungeonBlueWarpTiedToEntrance',
+  name: 'Tie Dungeon Reward to Entrance',
+  category: 'main.shuffle',
+  type: 'boolean',
+  description: 'Controls whether Dungeon Blue Warp items are tied to the dungeon entrance in Dungeon Entrance Shuffle.<br>Light Medallion is always in the Sacred Realm and Upright Stone Tower Temple will always be in its vanilla entrance.',
+  cond: (x: any) => x.erMajorDungeons == true,
+  default: false,
 }, {
   key: 'scrubShuffleOot',
   name: 'Scrub Shuffle (OoT)',

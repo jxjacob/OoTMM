@@ -380,7 +380,7 @@ class LogicPassHints {
       locs = new Set([locs]);
     }
     const pathfinderState = this.pathfinder.run(null, { gossips: true, recursive: true, items: this.state.items, forbiddenLocations: locs });
-    const gossips = Array.from(pathfinderState.gossips[world]).filter(x => ['gossip', 'gossip-grotto'].includes(this.state.worlds[world].gossip[x].type)).filter(x => !this.gossip[world][x]);
+    const gossips = Array.from(pathfinderState.gossips[world]).filter(x => ['gossip', 'gossip-grotto'].includes(this.state.worlds[world].gossip[x].type)).filter(x => !this.gossip[world][x]).filter(x => (this.state.settings.hintKillOoT ? this.state.worlds[world].gossip[x].game == "mm" : true));
     if (gossips.length === 0) {
       return null;
     }
