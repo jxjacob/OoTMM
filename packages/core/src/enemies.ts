@@ -1538,7 +1538,23 @@ function ootMemoryRooms(scene: number, mq: boolean): number[] {
   });
 }
 
-function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Settings, random: Random, locations: readonly OotEnemizerLocation[], gold: EnemyPlan = [], onProgress?: (message: string) => void): EnemyPlan {
+type OotSceneChoice = {
+  target: EnemyDefinition;
+  costs: EnemyMemoryCost[];
+  placements?: Map<OotEnemizerLocation, OotEnemizerCandidate>;
+};
+
+type OotEncounterGroup = {
+  sources: string[];
+  kind: 'gold' | 'desert-spawner';
+  rooms: number[];
+  mq: boolean;
+  pool: EnemyDefinition[];
+};
+
+function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Settings, random: Random,
+  scene: number, mq: boolean, locations: readonly OotEnemizerLocation[], supplemental: EnemyPlan,
+  encounters: OotEncounterGroup[], onProgress?: (message: string) => void): EnemyPlan {
   const rows: EnemyPlan = [];
   const candidates = ootEnemizerCandidatePools(defs, settings, locations);
   const duplicates = ootDuplicateSpawns(locations).filter(group => group.some(location => candidates.has(location)));
@@ -1588,54 +1604,64 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
       miniboss: selectedSpawn ? { locations: selectedSpawn, candidates: allocation.miniboss! } : undefined });
   }
   const actualCost = (location: OotEnemizerLocation, row: OotEnemizerCandidate) => enemyMemoryCost('oot', row.def.game, row.def.actorId, (location.varOverrides as Readonly<Record<string, number>>)[row.def.name] ?? row.def.spawnParams, settings);
-  const plannedSources = new Set(gold.map(row => row.source));
+  const plannedSources = new Set([...supplemental.map(row => row.source), ...encounters.flatMap(group => group.sources)]);
   for (const location of candidates.keys())
     if (location.fieldSlot !== undefined) plannedSources.add(OOT_DYNAMIC_PLANNER_SLOTS[location.fieldSlot].key);
   const fixedRows = [
-    ...ootSupplementalMemoryRows(gold, settings, () => locations[0].mq),
-    ...ootPreservedSpawnMemoryRows(plannedSources, settings, locations[0].scene, locations[0].mq),
-  ];
-  const goldRooms = new Map<number, EnemyMemoryCost[]>();
-  for (const { scene, room, cost } of fixedRows) {
-    if (scene !== locations[0].scene) continue;
-    const costs = goldRooms.get(room) ?? [];
+    ...ootSupplementalMemoryRows(supplemental, settings, () => mq),
+    ...ootPreservedSpawnMemoryRows(plannedSources, settings, scene, mq),
+  ].filter(row => row.scene === scene);
+  const fixedRoomCosts = new Map<number, EnemyMemoryCost[]>();
+  for (const { room, cost } of fixedRows) {
+    const costs = fixedRoomCosts.get(room) ?? [];
     costs.push(cost);
-    goldRooms.set(room, costs);
+    fixedRoomCosts.set(room, costs);
   }
-  const rooms = [...new Set([...ootMemoryRooms(locations[0].scene, locations[0].mq),
-  ...[...candidates.keys()].map(l => l.room), ...goldRooms.keys()])];
+  const rooms = [...new Set([...ootMemoryRooms(scene, mq), ...[...candidates.keys()].map(l => l.room),
+    ...fixedRoomCosts.keys(), ...encounters.flatMap(group => group.rooms)])];
   const roomBase = new Map(rooms.map(room => {
     const members = [...candidates.keys()].filter(l => l.room === room && l.fieldSlot === undefined);
-    return [room, Math.max(0, (roomActorCounts[`${locations[0].scene}/${room}/${locations[0].mq}`] ?? 32) - members.length)];
+    return [room, Math.max(0, (roomActorCounts[`${scene}/${room}/${mq}`] ?? 32) - members.length)];
   }));
-  const choiceCosts = new WeakMap<Map<OotEnemizerLocation, OotEnemizerCandidate>, EnemyMemoryCost[]>();
-  for (const unit of units) for (const choice of unit.choices)
-    choiceCosts.set(choice, unit.members.map(location => actualCost(location, choice.get(location)!)));
-  const minimum = new Map(units.flatMap(unit => unit.members.map(location => {
-    const costs = unit.choices.map(choice => actualCost(location, choice.get(location)!));
-    return [location, { shared: {}, instances: Math.min(...costs.map(c => c.instances)), actors: Math.min(...costs.map(c => c.actors)) }] as const;
-  })));
+  const placementChoice = (members: OotEnemizerLocation[], placements: Map<OotEnemizerLocation, OotEnemizerCandidate>): OotSceneChoice => {
+    const location = members[0], def = placements.get(location)!.def;
+    const params = (location.varOverrides as Readonly<Record<string, number>>)[def.name] ?? def.spawnParams;
+    return { target: params === def.spawnParams ? def : { ...def, spawnParams: params },
+      costs: members.map(member => actualCost(member, placements.get(member)!)), placements };
+  };
+  const sceneUnits = [
+    ...units.map(unit => ({ rooms: unit.members.map(l => l.room), copies: unit.copies,
+      choices: unit.choices.map(placements => placementChoice(unit.members, placements)) })),
+    ...encounters.map(group => ({ rooms: group.rooms, copies: group.sources.length, choices: group.pool.map((target): OotSceneChoice => {
+      const cost = enemyMemoryCost('oot', target.game, target.actorId, target.spawnParams, settings);
+      return { target, costs: group.rooms.map(() => cost) };
+    }) })),
+  ];
+  const members = sceneUnits.flatMap((unit, index) => unit.rooms.map((room, offset) => {
+    const costs = unit.choices.map(choice => choice.costs[offset]);
+    const minimum = { shared: {}, instances: Math.min(...costs.map(c => c.instances)), actors: Math.min(...costs.map(c => c.actors)),
+      dynamicCollisions: Math.min(...costs.map(c => c.dynamicCollisions ?? 0)) };
+    return { room, index, offset, minimum };
+  }));
   const formBudgets = [ootFormMemory(settings, 1), ootFormMemory(settings, 2)];
   const states = rooms.flatMap((a, i) => rooms.slice(i).map(b => ({
     a, b,
-    slots: units.flatMap((unit, index) => unit.members.some(l => l.room === a || l.room === b) ? [index] : []),
+    slots: sceneUnits.flatMap((unit, index) => unit.rooms.includes(a) || unit.rooms.includes(b) ? [index] : []),
     roomCount: a === b ? 1 : 2,
     forms: formBudgets[Number(a !== b)],
     baseActors: (roomBase.get(a) ?? 0) + (a === b ? 0 : roomBase.get(b) ?? 0),
     dynamicCollisionAllowance: Math.max(0, ENEMY_MEMORY_POLICY.dynamicCollisionLimit - ENEMY_MEMORY_POLICY.dynamicCollisionReserve - formBudgets[Number(a !== b)].flowers -
-      enemyOriginalRoomDynamicCollisions('oot', locations[0].mq, locations[0].scene, a) -
-      (a === b ? 0 : enemyOriginalRoomDynamicCollisions('oot', locations[0].mq, locations[0].scene, b))),
+      enemyOriginalRoomDynamicCollisions('oot', mq, scene, a) -
+      (a === b ? 0 : enemyOriginalRoomDynamicCollisions('oot', mq, scene, b))),
   })));
 
-  const stateMembers = new Map(states.map(state => [state, units.flatMap((unit, index) =>
-    unit.members.flatMap((location, offset) => location.room === state.a || location.room === state.b
-      ? [{ index, offset, minimum: minimum.get(location)! }] : []))]));
+  const stateMembers = new Map(states.map(state => [state, members.filter(m => m.room === state.a || m.room === state.b)]));
   const evaluateMemory = makeEnemyMemoryEvaluator();
   const stateTotals = new Map<typeof states[number], {
-    choices: (Map<OotEnemizerLocation, OotEnemizerCandidate> | undefined)[];
+    choices: (OotSceneChoice | undefined)[];
     value: ReturnType<typeof evaluateMemory>;
   }>();
-  const assessMemory = (selected: readonly (Map<OotEnemizerLocation, OotEnemizerCandidate> | undefined)[], stopEarly = false, affected?: ReadonlySet<number>, failures?: AdaptiveMemoryAssessment[]): AdaptiveMemoryAssessment => {
+  const assessMemory = (selected: readonly (OotSceneChoice | undefined)[], stopEarly = false, affected?: ReadonlySet<number>, failures?: AdaptiveMemoryAssessment[]): AdaptiveMemoryAssessment => {
     let worst: AdaptiveMemoryAssessment = { excess: 0, slots: [] };
     for (const state of states) {
       const { a, b, slots, roomCount, baseActors, dynamicCollisionAllowance } = state;
@@ -1646,10 +1672,10 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
       if (previous && slots.every((slot, i) => selected[slot] === previous.choices[i])) {
         total = previous.value;
       } else {
-        const costs = [...(goldRooms.get(a) ?? []), ...(a === b ? [] : goldRooms.get(b) ?? [])];
+        const costs = [...(fixedRoomCosts.get(a) ?? []), ...(a === b ? [] : fixedRoomCosts.get(b) ?? [])];
         for (const member of stateMembers.get(state)!) {
           const choice = selected[member.index];
-          costs.push(choice ? choiceCosts.get(choice)![member.offset] : member.minimum);
+          costs.push(choice ? choice.costs[member.offset] : member.minimum);
         }
         total = evaluateMemory(costs);
         stateTotals.set(state, { choices: slots.map(slot => selected[slot]), value: total });
@@ -1668,10 +1694,9 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
     }
     return worst;
   };
-  const fixed = [...new Map(fixedRows
-    .filter(row => row.scene === locations[0].scene).map(row => [row.source, row.target])).values()];
-  const minibosses = minibossAllocation(units.map(unit => unit.choices), value => value.values().next().value!.def,
-    units.map(unit => unit.copies), selected => assessMemory(selected, true).excess === 0, fixed);
+  const fixed = [...new Map(fixedRows.map(row => [row.source, row.target])).values()];
+  const minibosses = minibossAllocation(sceneUnits.map(unit => unit.choices), value => value.target,
+    sceneUnits.map(unit => unit.copies), selected => assessMemory(selected, true).excess === 0, fixed);
   const assess: typeof assessMemory = (selected, stopEarly = false, affected, failures) => {
     const repeated = minibosses.failures(selected, stopEarly);
     failures?.push(...repeated);
@@ -1679,27 +1704,29 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
     const memory = assessMemory(selected, stopEarly, affected, failures);
     return memory.excess > 0 ? memory : repeated[0] ?? memory;
   };
-  const fits = (selected: readonly (Map<OotEnemizerLocation, OotEnemizerCandidate> | undefined)[]) => assess(selected, true).excess === 0;
-  let selectedUnits: Map<OotEnemizerLocation, OotEnemizerCandidate>[];
+  const fits = (selected: readonly (OotSceneChoice | undefined)[]) => assess(selected, true).excess === 0;
+  const solveWeighted = () => solveWeightedMemory(sceneUnits.map(unit => {
+    const weights = enemyFormWeights(unit.choices, c => c.target, target => enemyWeight(settings, 'oot', target));
+    return unit.choices.map((value, i) => ({ value, weight: weights[i], cost: enemyMemoryTotal(value.costs).bytes }));
+  }), max => random.next() % max, fits);
+  let selectedUnits: OotSceneChoice[];
   const adaptiveGroups = new Map<OotEnemizerLocation, string>();
   const protectedPicks = new Set<OotEnemizerLocation>();
   try {
     if (settings.enemyShuffleOotMode === 'grouped') {
-      selectedUnits = solveWeightedMemory(units.map(unit => {
-        const weights = enemyFormWeights(unit.choices, c => c.get(unit.members[0])!.def, target => enemyWeight(settings, 'oot', target));
-        return unit.choices.map((value, i) => ({ value, weight: weights[i], cost: enemyMemoryTotal([...value].map(([l, r]) => actualCost(l, r))).bytes }));
-      }), max => random.next() % max, fits);
+      selectedUnits = solveWeighted();
     }
     else {
-      const result = solveAdaptiveMemory(units.map(unit => unit.choices.map(value => {
-        const location = unit.members[0], row = value.get(location)!;
-        const target = { ...row.def, spawnParams: (location.varOverrides as Readonly<Record<string, number>>)[row.def.name] ?? row.def.spawnParams };
+      const result = solveAdaptiveMemory(sceneUnits.map(unit => unit.choices.map(value => {
+        const { target } = value;
         return {
-          value, key: ootGroupedTargetForm(row.def, location), family: enemyWeightFamily(target),
+          value, key: `${target.game}/${target.actorId}/${target.spawnParams}`, family: enemyWeightFamily(target),
           weight: enemyWeight(settings, 'oot', target), maxGroupSize: enemyGroupLimit(target)
         };
       })), max => random.next() % max, fits, assess, {
         onProgress,
+        jointSlots: encounters.map((_, i) => units.length + i),
+        canGroup: (first, second) => first < units.length && second < units.length,
         positions: units.map(unit => unit.members.flatMap(location => {
           if (location.fieldSlot !== undefined) return [];
           const keys = [[+location.mq, location.scene, location.room, location.setup, location.slot],
@@ -1719,7 +1746,7 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
       });
       selectedUnits = result.selected;
       for (const index of result.protectedSlots)
-        for (const location of units[index].members)
+        for (const location of units[index]?.members ?? [])
           protectedPicks.add(location);
       for (const group of result.groups)
         if (group.length > 1)
@@ -1730,14 +1757,11 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
   }
   catch (error) {
     if (!(error instanceof EnemyMemoryAllocationError)) throw error;
-    if (settings.enemyShuffleOotMode === 'grouped' || !fits(units.map(() => undefined)))
+    if (settings.enemyShuffleOotMode === 'grouped' || !fits(sceneUnits.map(() => undefined)))
       throw new OotEnemyResourceLimit(error.message, { cause: error });
     onProgress?.('trying weighted fallback for the same scene');
     try {
-      selectedUnits = solveWeightedMemory(units.map(unit => {
-        const weights = enemyFormWeights(unit.choices, c => c.get(unit.members[0])!.def, target => enemyWeight(settings, 'oot', target));
-        return unit.choices.map((value, i) => ({ value, weight: weights[i], cost: enemyMemoryTotal(choiceCosts.get(value)!).bytes }));
-      }), max => random.next() % max, fits);
+      selectedUnits = solveWeighted();
     }
     catch (fallback) {
       if (!(fallback instanceof EnemyMemoryAllocationError)) throw fallback;
@@ -1749,7 +1773,7 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
       if (unit.choices.length === 1)
         for (const location of unit.members) protectedPicks.add(location);
   }
-  const usedMinibosses = new Set([...fixed, ...selectedUnits.flatMap(unit => [...unit.values()].map(row => row.def))]
+  const usedMinibosses = new Set([...fixed, ...selectedUnits.map(unit => unit.target)]
     .filter(target => isMinibossEnemy(target.game, target.actorId, target.spawnParams)).map(enemyVarietyFamily));
   for (const [i, unit] of units.entries()) {
     if (!unit.miniboss) continue;
@@ -1757,17 +1781,19 @@ function makeOotEnemizerScenePlan(defs: readonly EnemyDefinition[], settings: Se
     const candidate = candidates.get(aliases[0])!;
     const family = enemyVarietyFamily(candidate.def);
     if (usedMinibosses.has(family)) continue;
-    const previous = selectedUnits[i], proposal = new Map(previous);
+    const previous = selectedUnits[i], proposal = new Map(previous.placements!);
     for (const location of aliases) proposal.set(location, candidates.get(location)!);
-    choiceCosts.set(proposal, unit.members.map(member => actualCost(member, proposal.get(member)!)));
-    selectedUnits[i] = proposal;
+    selectedUnits[i] = placementChoice(unit.members, proposal);
     if (assessMemory(selectedUnits, true).excess > 0) selectedUnits[i] = previous;
     else {
       usedMinibosses.add(family);
       for (const location of aliases) protectedPicks.add(location);
     }
   }
-  const selections = new Map(selectedUnits.flatMap(unit => [...unit]));
+  for (const [i, group] of encounters.entries())
+    for (const source of group.sources)
+      rows.push({ source, kind: group.kind, target: selectedUnits[units.length + i].target.key });
+  const selections = new Map(selectedUnits.flatMap(unit => unit.placements ? [...unit.placements] : []));
   for (const [location, pool] of candidates) {
     const selected = selections.get(location)!;
     const extra = (row: OotEnemizerCandidate, location: OotEnemizerLocation) => enemyPlacementDensityCost(row.def.game, row.def.actorId, row.def.spawnParams, roomActorCounts[`${location.scene}/${location.room}/${location.mq}`] ?? 32, row.def.game === 'oot');
@@ -1838,81 +1864,11 @@ function ootResourceExcess(report: ReturnType<typeof enemyOotSceneMemoryReports>
     (report.dynamicCollisions - report.collisionBudget) / ENEMY_MEMORY_POLICY.dynamicCollisionLimit);
 }
 
-function validateOotGoldMemory(plan: EnemyPlan, settings: Settings): void {
-  const gold = plan.filter(row => ENEMY_GOLD_SOURCES.some(s => s.game === 'oot' && s.key === row.source));
-  const plannedSources = new Set([...plan.map(row => row.source), ...OOT_DYNAMIC_PLANNER_SLOTS.map(slot => slot.key)]);
-  for (const report of enemyOotSceneMemoryReports(gold, settings, plannedSources))
-    if (ootResourceExcess(report) > 0)
-      throw new OotEnemyResourceLimit(`OoT scene ${report.scene}: Gold Skulltula replacements exceed the room reserve`);
-}
-
-function repairOotGoldMemory(plan: EnemyPlan, pools: ReadonlyMap<string, readonly EnemyDefinition[]>, settings: Settings, random: Random): void {
-  const gold = plan.filter(row => pools.has(row.source));
-  const plannedSources = new Set([...plan.map(row => row.source), ...OOT_DYNAMIC_PLANNER_SLOTS.map(slot => slot.key)]);
-  const scenes = new Set(ootSupplementalMemoryRows(gold, settings, () => false).map(row => row.scene));
-  for (const scene of scenes) {
-    const rows = gold.filter(row => ENEMY_GOLD_SOURCES.some(s => s.game === 'oot' && s.scene === scene && s.key === row.source) ||
-      OOT_DESERT_LEEVER_SLOTS.some(s => s.scene === scene && s.key === row.source));
-    const fixedRows = ootSupplementalMemoryRows(plan.filter(row => !rows.includes(row)), settings, () => false)
-      .filter(row => row.scene === scene);
-    const fixedSources = new Set(fixedRows.map(row => row.source));
-    const fixedPlan = plan.filter(row => fixedSources.has(row.source));
-    const assess = (selected: readonly (EnemyDefinition | undefined)[]): AdaptiveMemoryAssessment => {
-      const selectedPlan = [...fixedPlan,
-        ...rows.flatMap((row, i) => selected[i] ? [{ ...row, target: selected[i]!.key }] : [])];
-      let worst: AdaptiveMemoryAssessment = { excess: 0, slots: [] };
-      for (const report of enemyOotSceneMemoryReports(selectedPlan, settings, plannedSources)) {
-        if (report.scene !== scene) continue;
-        const excess = ootResourceExcess(report);
-        if (excess > worst.excess) worst = {
-          excess, roomCount: report.rooms.length,
-          slots: rows.flatMap((row, i) => ENEMY_GOLD_SOURCES.some(s => s.key === row.source && s.slots.some(slot => report.rooms.includes(slot.room))) ||
-            OOT_DESERT_LEEVER_SLOTS.some(s => s.key === row.source && report.rooms.includes(s.room)) ? [i] : [])
-        };
-      }
-      return worst;
-    };
-
-    const units: number[][] = [];
-    const desert = rows.flatMap((row, i) => row.kind === 'desert-spawner' ? [i] : []);
-    for (let i = 0; i < rows.length; ++i) {
-      if (settings.enemyShuffleOotMode === 'grouped' && desert.includes(i)) {
-        if (i === desert[0]) units.push(desert);
-      } else units.push([i]);
-    }
-    const expand = (selected: readonly (EnemyDefinition | undefined)[]) =>
-      rows.map((_, i) => selected[units.findIndex(unit => unit.includes(i))]);
-    const assessUnits = (selected: readonly (EnemyDefinition | undefined)[]): AdaptiveMemoryAssessment => {
-      const result = assess(expand(selected));
-      return { ...result, slots: units.flatMap((unit, i) => unit.some(slot => result.slots.includes(slot)) ? [i] : []) };
-    };
-    const candidates = units.map(unit => pools.get(rows[unit[0]].source)!.filter(value => unit.length <= enemyGroupLimit(value)));
-    const fixed = [...new Map(fixedRows.map(row => [row.source, row.target])).values()];
-    const minibosses = minibossAllocation(candidates, value => value, units.map(unit => unit.length),
-      selected => assessUnits(selected).excess === 0, fixed);
-    const initial = units.map((unit, i) => candidates[i].find(value => value.key === rows[unit[0]].target)!);
-    if (initial.every(Boolean) && minibosses.fits(initial) && assessUnits(initial).excess === 0) continue;
-    const assessAllocation = (selected: readonly (EnemyDefinition | undefined)[]) =>
-      minibosses.failures(selected, true)[0] ?? assessUnits(selected);
-    const result = solveAdaptiveMemory(candidates.map(pool => pool.map(value => ({
-      value,
-      key: value.key, family: enemyWeightFamily(value), weight: enemyWeight(settings, 'oot', value), maxGroupSize: enemyGroupLimit(value)
-    }))),
-      max => random.next() % max, selected => minibosses.fits(selected) && assessUnits(selected).excess === 0, assessAllocation,
-      { positions: units.map(() => []), canGroup: () => false });
-    const selected = expand(result.selected);
-    rows.forEach((row, i) => {
-      row.target = selected[i]!.key;
-    });
-  }
-}
-
 function makeOotEnemizerPlan(defs: readonly EnemyDefinition[], settings: Settings, random: Random, options: {
   mqDungeons?: ReadonlySet<string>;
-} = {}, gold: EnemyPlan = [], onProgress?: EnemyPlanProgress): EnemyPlan {
+}, supplemental: EnemyPlan, encounters: ReadonlyMap<number, OotEncounterGroup[]>, onProgress?: EnemyPlanProgress): EnemyPlan {
   if (settings.games === 'mm' || !(settings.enemyShuffleOot || settings.enemyShuffleOotMinibossOnly))
     return [];
-  validateOotGoldMemory(gold, settings);
   const scenes = new Map<number, OotEnemizerLocation[]>();
   const mq = resolvedMq(settings, options.mqDungeons);
   const sources = [...ootEnemizerLocations(mq, settings), ...ootFieldStalchildLocations(), ...(!mq.has(DUNGEONS.Forest) ? ootForestBowLocations() : []), ...ootBurialEnemyLocations(mq)];
@@ -1929,12 +1885,17 @@ function makeOotEnemizerPlan(defs: readonly EnemyDefinition[], settings: Setting
     else
       scenes.set(location.scene, [location]);
   }
+  // A scene can contain shuffled token rewards even when every regular spawn is excluded.
+  for (const scene of encounters.keys())
+    if (!scenes.has(scene)) scenes.set(scene, []);
   const result: EnemyPlan = [];
   let completed = 0;
   for (const [scene, locations] of scenes) {
     onProgress?.('Placing OoT enemies', completed, scenes.size);
     try {
-      result.push(...makeOotEnemizerScenePlan(defs, settings, random, locations, gold,
+      const groups = encounters.get(scene) ?? [];
+      const sceneMq = locations[0]?.mq ?? groups[0].mq;
+      result.push(...makeOotEnemizerScenePlan(defs, settings, random, scene, sceneMq, locations, supplemental, groups,
         message => onProgress?.(`Placing OoT enemies: ${message}`, completed, scenes.size)));
     }
     catch (error) {
@@ -3513,9 +3474,17 @@ function supplementalEnemyTargets(settings: Settings, binding: Pick<EnemyReplace
   return eligible;
 }
 
-function makeSupplementalEnemyPlan(defs: readonly EnemyDefinition[], settings: Settings, random: Random, constraints: readonly SupplementalMemoryConstraint[] = [], jointRequests?: MmEncounterChoice[][], mq: ReadonlySet<string> = new Set()): EnemyPlan {
+function makeSupplementalEnemyPlan(defs: readonly EnemyDefinition[], settings: Settings, random: Random, constraints: readonly SupplementalMemoryConstraint[] = [], jointRequests?: MmEncounterChoice[][], mq: ReadonlySet<string> = new Set()) {
   const output: EnemyPlan = [];
-  const ootGoldPools = new Map<string, readonly EnemyDefinition[]>();
+  const ootGroups = new Map<number, OotEncounterGroup[]>();
+  const addOotGroup = (scene: number, group: Omit<OotEncounterGroup, 'pool'>, targets: readonly EnemyDefinition[]) => {
+    if (!targets.length) return;
+    const pool = targets.filter(target => group.sources.length <= enemyGroupLimit(target));
+    if (!pool.length) throw new OotEnemyResourceLimit('No compatible grouped desert spawn target');
+    const groups = ootGroups.get(scene) ?? [];
+    groups.push({ ...group, pool });
+    ootGroups.set(scene, groups);
+  };
   const requests: MmEncounterChoice[][] = [];
   const choose = (rows: readonly EnemyDefinition[], host: Game, binding?: Pick<EnemyReplacement, 'source' | 'kind'>) => {
     const allowed = rows.filter(row => !enemyCanRespawn(row.game, row.actorId, row.spawnParams) &&
@@ -3588,11 +3557,11 @@ function makeSupplementalEnemyPlan(defs: readonly EnemyDefinition[], settings: S
         if (source.slots[0].mq !== mq.has(DUNGEONS[dungeon])) continue;
       }
       const candidates = enemyGoldTargetPool(settings, source);
-      const target = choose(candidates, source.game, source.game === 'mm' ? { source: source.key, kind: 'gold' } : undefined);
-      if (target) {
-        output.push({ source: source.key, target: target.key, kind: 'gold' });
-        if (source.game === 'oot') ootGoldPools.set(source.key, candidates.filter(row =>
-          !enemyCanRespawn(row.game, row.actorId, row.spawnParams) && !enemyShuffleExcluded(settings, row, 'oot')));
+      if (source.game === 'oot') {
+        addOotGroup(source.scene, { sources: [source.key], rooms: [...new Set(source.slots.map(slot => slot.room))],
+          kind: 'gold', mq: source.slots[0].mq }, candidates);
+      } else {
+        choose(candidates, 'mm', { source: source.key, kind: 'gold' });
       }
     }
   }
@@ -3609,25 +3578,24 @@ function makeSupplementalEnemyPlan(defs: readonly EnemyDefinition[], settings: S
       });
       if (!points.length) continue;
       const targets = dynamicEnemyPool(settings, 'oot', 0x1c, scene, sourceIsMiniboss);
-      const grouped = settings.enemyShuffleOotMode === 'grouped';
-      const groupedTargets = grouped ? targets.filter(target => points.every(point =>
-        enemySpawnTargetAllowed(point.location, { ...point.source, encounterId: namedSpawnId(point.location.game, point.source.key) }, target, settings))) : [];
-      const groupTarget = grouped ? choose(groupedTargets, 'oot') : undefined;
-      for (const point of points) {
-        const candidates = grouped ? groupedTargets : targets.filter(target =>
-          enemySpawnTargetAllowed(point.location, { ...point.source, encounterId: namedSpawnId(point.location.game, point.source.key) }, target, settings));
-        const target = grouped ? groupTarget : choose(candidates, 'oot');
-        if (!target) continue;
-        output.push({ source: point.slot.key, target: target.key, kind: 'desert-spawner' });
-        ootGoldPools.set(point.slot.key, candidates);
+      if (settings.enemyShuffleOotMode === 'grouped') {
+        const groupedTargets = targets.filter(target => points.every(point =>
+          enemySpawnTargetAllowed(point.location, { ...point.source, encounterId: namedSpawnId('oot', point.source.key) }, target, settings)));
+        addOotGroup(scene, { sources: points.map(p => p.slot.key), rooms: points.map(p => p.slot.room),
+          kind: 'desert-spawner', mq: false }, groupedTargets);
+      } else {
+        for (const point of points) {
+          const source = { ...point.source, encounterId: namedSpawnId('oot', point.slot.key) };
+          addOotGroup(scene, { sources: [point.slot.key], rooms: [point.slot.room], kind: 'desert-spawner', mq: false },
+            targets.filter(target => enemySpawnTargetAllowed(point.location, source, target, settings)));
+        }
       }
     }
   }
-  repairOotGoldMemory(output, ootGoldPools, settings, random);
   if (jointRequests) {
     jointRequests.push(...requests);
     output.push(...requests.map(pool => pickEnemyWeighted(pool, pool.map(c => c.weight), max => random.next() % max)!.value));
-    return output;
+    return { supplemental: output, ootGroups };
   }
   const fitsCache = new Map<string, boolean>();
   let current: EnemyPlan = output;
@@ -3645,7 +3613,7 @@ function makeSupplementalEnemyPlan(defs: readonly EnemyDefinition[], settings: S
     return fits;
   });
   output.push(...selected);
-  return output;
+  return { supplemental: output, ootGroups };
 }
 
 export type EnemyDefinition = {
@@ -4580,14 +4548,23 @@ function makeEnemyPlanInternal(settings: Settings, random: Random, layouts: {
       throw new Error(`Unavailable forced enemy target for ${game}: ${key}`);
   }
   let plan: EnemyPlan = [];
+  let ootPlan: EnemyPlan | undefined;
   const constraints: SupplementalMemoryConstraint[] = [];
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
       progress?.(attempt ? `Retrying enemy placement (attempt ${attempt + 1} of 8)` : 'Choosing miniboss and reward enemies');
       const encounterRequests: MmEncounterChoice[][] = [];
-      const supplemental = makeSupplementalEnemyPlan(ENEMIES, settings, random, constraints, forced.mm ? undefined : encounterRequests, resolvedMq(settings, layouts.mqDungeons));
-      plan = [...makeOotEnemizerPlan(ENEMIES, settings, random, layouts, supplemental, progress),
-      ...makeMmEnemyPlan(ENEMIES, settings, random, supplemental, encounterRequests, progress), ...supplemental];
+      const { supplemental, ootGroups } = makeSupplementalEnemyPlan(ENEMIES, settings, random, constraints, forced.mm ? undefined : encounterRequests, resolvedMq(settings, layouts.mqDungeons));
+      // An MM search can exhaust its budget after OoT has already found a fit.
+      // Keep the OoT encounters and their matching room assignments together until both succeed.
+      ootPlan ??= [
+        ...makeOotEnemizerPlan(ENEMIES, settings, random, layouts, supplemental, ootGroups, progress),
+        ...supplemental.filter(row => enemyDefinition(row.source).game === 'oot'),
+      ];
+      const mmEncounters = supplemental.filter(row => enemyDefinition(row.source).game === 'mm');
+      const mmPlan = makeMmEnemyPlan(ENEMIES, settings, random, mmEncounters, encounterRequests, progress);
+      plan = [...ootPlan, ...mmPlan, ...mmEncounters];
+      ootPlan = undefined;
       markEnemyRoomDuplicates(plan);
       planEnemySplits(plan, settings, random);
       limitRoomRedIce(plan, settings, random);

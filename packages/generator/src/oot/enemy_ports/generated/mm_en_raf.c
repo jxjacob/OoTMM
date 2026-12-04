@@ -1,4 +1,5 @@
 #include "mm_native_compat.h"
+#include <combo/oot/form.h>
 #include "types/en_raf.h"
 #define gCarnivorousLilyPadCol (*(CollisionHeader*)0x6000108)
 #define gCarnivorousLilyPadConvulseAnim (*(AnimationHeader*)0x60003fc)
@@ -107,8 +108,6 @@ extern u8 FOREIGN_ENEMY_API_KILL[];
 #undef ACTOR_EN_CLEAR_TAG
 #define ACTOR_EN_CLEAR_TAG 0xa2
 #define CLEAR_TAG_SMALL_EXPLOSION 0
-#define PLAYER_FORM_DEKU 3
-#define PLAYER_FORM_GORON 1
 #define CHECK_WEEKEVENTREG(x) 0
 #undef BREG
 #define BREG(x) 0
@@ -420,16 +419,16 @@ void EnRaf_Idle(EnRaf* this, PlayState* play) {
     f32 zDiff;
 
     if (this->timer == 0) {
-        if ((PLAYER_FORM_HUMAN != PLAYER_FORM_DEKU) &&
-            (this->dyna.actor.xzDistToPlayer < (BREG(48) + 80.0f) && (player->invincibilityTimer == 0) &&
-             DynaPolyActor_IsPlayerOnTop(&this->dyna) && !(player->stateFlags1 & PLAYER_STATE1_8000000) &&
-             play->grabPlayer(play, player))) {
+        u8 form = OotPlayerForm();
+        if (form != ITEM_OOT_FORM_DEKU && this->dyna.actor.xzDistToPlayer < (BREG(48) + 80.0f) &&
+            player->invincibilityTimer == 0 && DynaPolyActor_IsPlayerOnTop(&this->dyna) &&
+            !(player->stateFlags1 & PLAYER_STATE1_8000000) && play->grabPlayer(play, player)) {
             player->actor.parent = &this->dyna.actor;
-            this->grabTarget = CARNIVOROUS_LILY_GRAB_TARGET_PLAYER;
 
-            if (PLAYER_FORM_HUMAN == PLAYER_FORM_GORON) {
+            if (form == ITEM_OOT_FORM_GORON) {
                 this->grabTarget = CARNIVOROUS_LILY_GRAB_TARGET_GORON_PLAYER;
             } else {
+                this->grabTarget = CARNIVOROUS_LILY_GRAB_TARGET_PLAYER;
                 player->av2.actionVar2 = 50;
             }
 
@@ -535,7 +534,7 @@ void EnRaf_Chew(EnRaf* this, PlayState* play) {
             case CARNIVOROUS_LILY_GRAB_TARGET_PLAYER:
                 play->damagePlayer(play, -2);
 
-                Actor_PlaySfx(&player->actor, NA_SE_VO_LI_DAMAGE_S + (gSaveContext.save.age == 1 ? 0x20 : 0));
+                OotForm_PlayVoice(player, NA_SE_VO_LI_DAMAGE_S);
                 CollisionCheck_GreenBlood(play, NULL, &player->actor.world.pos);
                 if ((this->chewCount > (BREG(53) + 5)) || !(player->stateFlags2 & PLAYER_STATE2_80)) {
                     player->actor.freezeTimer = 10;

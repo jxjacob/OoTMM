@@ -3,6 +3,7 @@
 #include <combo/custom.h>
 #include <combo/mask.h>
 #include <combo/object.h>
+#include <combo/oot/form.h>
 #include <combo/player.h>
 #include <combo/sfx.h>
 
@@ -42,10 +43,16 @@ ASSERT_OFFSET(DancingRedead, collider, 0x310);
 #define REDEAD_SETUP_IDLE 0x80939d38
 #define REDEAD_ACTION_DANCE 12
 
-static void redeadIdle(DancingRedead* this)
+static s32 EnRd_TryGrabPlayer(PlayState* play, Player* player)
 {
-    ((void (*)(DancingRedead*))actorAddr(REDEAD_ID, REDEAD_SETUP_IDLE))(this);
+    u8 form = OotPlayerForm();
+    if (form == ITEM_OOT_FORM_GORON || form == ITEM_OOT_FORM_DEKU)
+        return 0;
+
+    return play->grabPlayer(play, player);
 }
+
+PATCH_CALL(0x8093a510, EnRd_TryGrabPlayer);
 
 static int redeadCanDance(DancingRedead* this)
 {
@@ -92,11 +99,9 @@ void EnRd_DanceUpdate(Actor* actor, PlayState* play)
 
     if (type >= 5 && type <= 7)
     {
+        void (*setupIdle)(DancingRedead*) = actorAddr(REDEAD_ID, REDEAD_SETUP_IDLE);
         int masked = GET_PLAYER(play)->mask == MASK_SPOOKY;
-        int dancing = this->actionFunc == redeadDance || this->actionFunc == redeadDanceWait;
-        if (!masked && dancing)
-            redeadIdle(this);
-        else if (masked && redeadCanDance(this))
+        if (masked && redeadCanDance(this))
         {
             void* data = comboGetObject(CUSTOM_OBJECT_ID_REDEAD_DANCES);
             if (data)
@@ -111,7 +116,7 @@ void EnRd_DanceUpdate(Actor* actor, PlayState* play)
             }
             else
             {
-                redeadIdle(this);
+                setupIdle(this);
                 this->actionFunc = redeadDanceWait;
             }
             this->action = REDEAD_ACTION_DANCE;
@@ -119,9 +124,9 @@ void EnRd_DanceUpdate(Actor* actor, PlayState* play)
             actor->world.rot.y = actor->shape.rot.y;
             this->isMourning = 0;
         }
-        else if (dancing)
+        else if (this->action == REDEAD_ACTION_DANCE)
         {
-            redeadIdle(this);
+            setupIdle(this);
         }
     }
     ((ActorFunc)actorAddr(REDEAD_ID, REDEAD_UPDATE))(actor, play);
