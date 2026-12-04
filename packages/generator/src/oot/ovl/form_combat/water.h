@@ -69,8 +69,12 @@ static void returnFromWater(FormStrike* this, PlayState* play, Player* p)
 
 static void waterFailure(FormStrike* this, PlayState* play, Player* p)
 {
-    if (p->invincibilityTimer < 20)
+    if (FORM_MASK == ITEM_OOT_FORM_GORON) {
+        if (p->invincibilityTimer <= 0)
+            p->invincibilityTimer = MIN(p->invincibilityTimer, -2);
+    } else if (p->invincibilityTimer < 20) {
         p->invincibilityTimer = 20;
+    }
     if (this->waterReturnFrames && this->base.action == FORM_ACTION_WATER_FAIL) {
         int frame = this->waterReturnFrames++;
         int fade = FORM_MASK == ITEM_OOT_FORM_GORON ? 255 * frame * R_UPDATE_RATE / 20 : (frame - 5) * 20;
@@ -207,9 +211,9 @@ static int waterOwnsAction(FormCombatActor* combat, PlayState* play, Player* p)
     f32 threshold = ((f32*)p->ageProperties)[0x2c / sizeof(f32)];
     int failing = combat->action == FORM_ACTION_WATER_FAIL;
     if (form == ITEM_OOT_FORM_GORON && (failing || p->actor.depthInWater > threshold)) {
-        if (p->invincibilityTimer < 20)
-            p->invincibilityTimer = 20;
-        p->state3 |= PLAYER_STATE3_2;
+        p->unk_a87 = MAX(p->unk_a87, 1);
+        if (!failing)
+            p->state3 |= PLAYER_STATE3_2;
         return 1;
     }
 #if FORM_MASK == ITEM_OOT_FORM_DEKU
