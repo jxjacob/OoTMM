@@ -1,4 +1,5 @@
 import { equipmentTargetOptions, equipmentTargetOwners, type EquipmentRule, EQUIPMENT_TARGETS, type EquipmentGame, type EquipmentFamily } from '@ootmm/core';
+import { mat4 } from 'gl-matrix';
 export { EQUIPMENT_TARGETS, type EquipmentGame, type EquipmentFamily, type EquipmentTargetInfo } from '@ootmm/core';
 import { bufReadU32BE, bufWriteU32BE } from '../util/buffer';
 import { ootPartMaterial, OOT_LINK_ADULT_OFFSETS, OOT_LINK_CHILD_OFFSETS } from './player-model';
@@ -20,6 +21,27 @@ const SEG_SOURCE = 0x06;
 const SEG_PLAYER = 0x06;
 const SEG_MM_KEEP = 0x04;
 const BASE = 0x06000000;
+
+const hylianHandToChildBack = mat4.fromValues(
+  -0.7996, -0.4123, -0.0232, 0,
+   0.4129, -0.7977, -0.0549, 0,
+   0.0046, -0.0594,  0.8979, 0,
+   543.2,  -4.45,   -7.88,   1,
+);
+
+function n64Matrix(matrix: mat4) {
+  const bytes = new Uint8Array(0x40);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < 16; i++) {
+    const fixed = Math.round(matrix[i] * 65536);
+    view.setInt16(i * 2, fixed >> 16);
+    view.setUint16(0x20 + i * 2, fixed & 0xffff);
+  }
+  return bytes;
+}
+
+const HYLIAN_HAND_TO_CHILD_BACK = n64Matrix(hylianHandToChildBack);
+const HYLIAN_CHILD_BACK_TO_HAND = n64Matrix(mat4.invert(mat4.create(), hylianHandToChildBack)!);
 
 class EquipmentObjectEditor {
   private readonly segments = new Map<number, Uint8Array>();
@@ -236,10 +258,18 @@ class EquipmentObjectEditor {
     return this.append(list);
   }
 
-  ootEquipmentMaterial(source: Uint8Array, roots: number[], mesh: number) {
-    if (roots.length !== 1) return mesh;
-    const setup = ootPartMaterial(source, roots[0]);
-    return setup.length ? this.appendCommands([...setup, 0xde010000, mesh]) : mesh;
+  importMesh(item: EquipmentSourceItem, roots: number[], game: EquipmentGame, role: string) {
+    const lists = roots.map(root => {
+      const address = this.processListAddr(root);
+      const setup = game === 'oot' ? ootPartMaterial(item.sourceData, root) : [];
+      return setup.length ? this.appendCommands([...setup, 0xde010000, address]) : address;
+    });
+    const mesh = lists.length === 1 ? lists[0] : this.append(this.combineListsAddrs(lists));
+    if (role === 'childBack' && !item.roles.childBack?.length)
+      return this.transformedMesh(mesh, HYLIAN_HAND_TO_CHILD_BACK);
+    if (role !== 'childBack' && item.roles.childBack?.length)
+      return this.transformedMesh(mesh, HYLIAN_CHILD_BACK_TO_HAND);
+    return mesh;
   }
 
   mmBowWithHandMaterial(mesh: number) {
@@ -386,7 +416,7 @@ function parsePlayAsManifest(data: Uint8Array) {
     if (pointer < data.length) entries.set(name, (SEG_SOURCE << 24) | pointer);
     offset = end + 5;
   }
-  return { entries, game: classifyPlayerModel(data).game as EquipmentGame | null };
+  return { entries, ...classifyPlayerModel(data) };
 }
 
 function roots(entries: Map<string, number>, ...names: string[]) {
@@ -396,10 +426,40 @@ function roots(entries: Map<string, number>, ...names: string[]) {
   });
 }
 
+function isMarkerMesh(data: Uint8Array, root: number) {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let p = root & 0xffffff; p + 8 <= data.length; p += 8) {
+    const op = data[p];
+    if (op === 0xdf) return Number.isFinite(min[0]) || p === (root & 0xffffff);
+    if (op === 0xda || op === 0xde || (op >= 0x02 && op <= 0x04)) return false;
+    if (op !== 0x01) continue;
+    const address = bufReadU32BE(data, p + 4);
+    const start = address & 0xffffff;
+    const count = (bufReadU32BE(data, p) >>> 12) & 0xff;
+    if ((address >>> 24) !== SEG_SOURCE || start + count * 16 > data.length) return false;
+    for (let i = 0; i < count; i++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = view.getInt16(start + i * 16 + axis * 2);
+        min[axis] = Math.min(min[axis], value);
+        max[axis] = Math.max(max[axis], value);
+        if (max[axis] - min[axis] > 2) return false;
+      }
+    }
+  }
+  return false;
+}
+
 function addItem(out: EquipmentSourceItem[], part: string, data: Uint8Array, game: EquipmentGame | null,
                  localId: string, label: string, family: EquipmentFamily, semantic: string,
                  roles: Record<string, number[]>, required: string) {
   if (!(roles[required]?.length)) return;
+  if (game === 'oot' && family === 'sword' && roles.blade?.length &&
+      roles.hilt?.length === 1 && roles.sheath?.length === 1 &&
+      isMarkerMesh(data, roles.hilt[0]) && isMarkerMesh(data, roles.sheath[0])) {
+    roles = { main: roles.blade, sheath: roles.sheath };
+  }
   out.push({
     sourceId: `${part}::${localId}`,
     label,
@@ -424,7 +484,8 @@ function detectPlayAs(data: Uint8Array, part: string): EquipmentSourceItem[] {
     addItem(out, part, data, 'oot', 'oot-biggoron-sword', 'Biggoron Sword', 'sword', 'biggoron-sword', { hilt: roots(e, 'Hilt.3'), sheath: roots(e, 'Sheath'), blade: roots(e, 'Blade.3') }, 'blade');
     addItem(out, part, data, 'oot', 'oot-biggoron-broken', 'Broken Biggoron Sword', 'sword', 'biggoron-broken', { hilt: roots(e, 'Hilt.3'), sheath: roots(e, 'Sheath'), blade: roots(e, 'Broken.Blade.3') }, 'blade');
     addItem(out, part, data, 'oot', 'oot-deku-shield', 'Deku Shield', 'shield', 'deku-shield', { main: roots(e, 'Shield.1') }, 'main');
-    addItem(out, part, data, 'oot', 'oot-hylian-shield', 'Hylian Shield', 'shield', 'hylian-shield', { main: roots(e, 'Shield.2') }, 'main');
+    const hylianRole = manifest.age === 'child' ? 'childBack' : 'main';
+    addItem(out, part, data, 'oot', 'oot-hylian-shield', 'Hylian Shield', 'shield', 'hylian-shield', { [hylianRole]: roots(e, 'Shield.2') }, hylianRole);
     addItem(out, part, data, 'oot', 'oot-mirror-shield', 'Mirror Shield', 'shield', 'mirror-shield', { main: roots(e, 'Shield.3') }, 'main');
     addItem(out, part, data, 'oot', 'oot-hammer', 'Megaton Hammer', 'equipment', 'hammer', { main: roots(e, 'Hammer') }, 'main');
     addItem(out, part, data, 'oot', 'oot-bow', 'Fairy Bow', 'equipment', 'bow', { main: roots(e, 'Bow'), string: roots(e, 'Bow.String') }, 'main');
@@ -751,7 +812,7 @@ const OOT_PATCHES: TargetPatch[] = [
       { role: 'main', piece: 'Shield.2', lut: OOT_LINK_ADULT_OFFSETS.LUT_DL_SHIELD_HYLIAN, raw: 0x22970 },
     ] },
   { id: 'oot:shield:hylian', game: 'oot', age: 'child', slots: [
-      { role: 'main', piece: 'Shield.2', lut: OOT_LINK_CHILD_OFFSETS.LUT_DL_SHIELD_HYLIAN_BACK, raw: 0x14c30 },
+      { role: 'childBack', piece: 'Shield.2', lut: OOT_LINK_CHILD_OFFSETS.LUT_DL_SHIELD_HYLIAN_BACK, raw: 0x14c30 },
     ] },
   { id: 'oot:shield:mirror', game: 'oot', age: 'adult', slots: [
       { role: 'main', piece: 'Shield.3', lut: OOT_LINK_ADULT_OFFSETS.LUT_DL_SHIELD_MIRROR, raw: 0x241c0 },
@@ -880,13 +941,14 @@ function rootPlan(item: EquipmentSourceItem, role: string): RootPlan {
     if (role === 'blade') return r.main?.length ? r.main : null;
   }
   if (item.family === 'shield') {
-    if (role === 'main') {
-      if (r.main?.length) return r.main;
+    const main = r.main?.length ? r.main : r.childBack;
+    if (role === 'main' || role === 'childBack') {
+      if (main?.length) return main;
       const pieces = [...(r.body ?? []), ...(r.face ?? [])];
       return pieces.length ? pieces : null;
     }
-    if (role === 'body') return r.body?.length ? r.body : r.main?.length ? r.main : r.face?.length ? r.face : null;
-    if (role === 'face') return r.face?.length ? r.face : (r.main?.length || r.body?.length) ? 'empty' : null;
+    if (role === 'body') return r.body?.length ? r.body : main?.length ? main : r.face?.length ? r.face : null;
+    if (role === 'face') return r.face?.length ? r.face : (main?.length || r.body?.length) ? 'empty' : null;
   }
   return null;
 }
@@ -954,19 +1016,16 @@ function applyActionsGrouped(
     for (const action of group) {
       editor.importedShield = action.override.family === 'shield';
       const key = planKey(action.plan);
-      let address = resident?.get(sourceData)?.get(key) ?? imported.get(key);
+      const importKey = key + (action.slot.role === 'childBack' ? ':back' : action.override.roles.childBack?.length ? ':held' : '');
+      let address = resident?.get(sourceData)?.get(key) ?? imported.get(importKey);
       if (address === undefined) {
         if (action.plan === 'empty') {
           address = editor.processList(new Uint8Array([0xdf, 0, 0, 0, 0, 0, 0, 0]));
         } else {
-          address = action.plan.length === 1
-              ? editor.processListAddr(action.plan[0])
-              : editor.processList(editor.combineListsAddrs(action.plan));
+          address = editor.importMesh(action.override, action.plan, action.target.game, action.slot.role);
         }
-        imported.set(key, address);
+        imported.set(importKey, address);
       }
-      if (action.target.game === 'oot' && action.plan !== 'empty')
-        address = editor.ootEquipmentMaterial(sourceData, action.plan, address);
       if (action.target.id === 'mm:bow' && action.slot.role === 'main')
         address = editor.mmBowWithHandMaterial(address);
       writes.push({ action, address });
@@ -1084,8 +1143,7 @@ export function directEquipmentObject(game: EquipmentGame, name: string, roots: 
     editor.loadSegment(SEG_SOURCE, plan ? item.sourceData : null);
     if (!plan) return editor.processListAddr(root);
     if (plan === 'empty') return 0;
-    let mesh = plan.length === 1 ? editor.processListAddr(plan[0]) : editor.processList(editor.combineListsAddrs(plan));
-    if (game === 'oot') mesh = editor.ootEquipmentMaterial(item.sourceData, plan, mesh);
+    const mesh = editor.importMesh(item, plan, game, 'main');
     return roles[i] === 'shieldBack' ? editor.transformedMesh(mesh, ootEquipmentBackMatrix('child', true)) : mesh;
   });
   if (editor.flightBounds) entries[0] = editor.orientBoomerangForFlight(entries[0]);
@@ -1097,10 +1155,9 @@ export function directEquipmentObject(game: EquipmentGame, name: string, roots: 
     if (Array.isArray(plan)) {
       editor.loadSegment(0x0a, null);
       editor.loadSegment(SEG_SOURCE, item.sourceData);
-      backRoot = plan.length === 1 ? editor.processListAddr(plan[0]) : editor.processList(editor.combineListsAddrs(plan));
+      backRoot = editor.importMesh(item, plan, game, 'main');
       if (Array.isArray(sheath))
-        sheathRoot = sheath.length === 1 ? editor.processListAddr(sheath[0]) : editor.processList(editor.combineListsAddrs(sheath));
-
+        sheathRoot = editor.importMesh(item, sheath, game, 'sheath');
     }
   }
   let { data } = editor.build();
@@ -1110,7 +1167,9 @@ export function directEquipmentObject(game: EquipmentGame, name: string, roots: 
     extended.set(data);
     for (const [index, age] of (['child', 'adult'] as const).entries()) {
       const matrix = base + index * 0x40;
-      extended.set(ootEquipmentBackMatrix(age, id.startsWith('shield:')), matrix);
+      const transform = age === 'child' && id === 'shield:hylian'
+        ? HYLIAN_HAND_TO_CHILD_BACK : ootEquipmentBackMatrix(age, id.startsWith('shield:'));
+      extended.set(transform, matrix);
       const list = extended.length - 0x40 + index * 0x20;
       if (sheathRoot) {
         const empty = base + 0x80;

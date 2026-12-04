@@ -1154,7 +1154,8 @@ static void Player_OverrideAdult(PlayState* play, Player* this, int limb, Gfx** 
     {
         if (this->heldItemAction == PLAYER_CUSTOM_IA_GREAT_FAIRY_SWORD)
             *dlist = Player_CustomHandEq(DLIST_ADULT_LHAND_CLOSED, comboGetObject(CUSTOM_OBJECT_ID_EQ_GREAT_FAIRY_SWORD), CUSTOM_OBJECT_EQ_GREAT_FAIRY_SWORD_0);
-        if ((this->leftHandType == PLAYER_MODELTYPE_LH_SWORD || isPause) && gSave.info.equips.equipment.swords == 1)
+        if ((this->leftHandType == PLAYER_MODELTYPE_LH_SWORD || this->leftHandType == PLAYER_MODELTYPE_LH_SWORD_2 || isPause) &&
+            gSave.info.equips.equipment.swords == 1)
         {
             u8 sword = OotChildSword_GetEquippedVariant();
 
