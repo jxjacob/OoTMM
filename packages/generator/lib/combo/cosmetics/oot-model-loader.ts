@@ -1,3 +1,4 @@
+import { classifyProcessedPlayerModel } from '@ootmm/core';
 import { bufReadU16BE, bufReadU32BE, bufWriteU16BE, bufWriteU32BE } from '../util/buffer';
 import { ootPartMaterial, firstPersonArmParts, OOT_LINK_ADULT_OFFSETS, OOT_LINK_CHILD_OFFSETS } from './player-model';
 import { PlayerModelGraphCompactor } from './player-model';
@@ -982,16 +983,15 @@ function readProcessedDirectLutTarget(data: Uint8Array, address: number, descrip
 }
 
 function convertProcessedMmToOot(
-  input: Uint8Array,
+  data: Uint8Array,
   vanilla: Uint8Array,
   age: OotModelAge,
-  skeleton: number[][],
+  firstPersonRoots: number[],
   hierarchy: number,
   preConstants: Uint8Array,
   postConstants: Uint8Array,
   postConstantStart: number,
 ): Uint8Array {
-  let data = new Uint8Array(input);
   const sourceType = data[LUT_START + 0x0b];
   const expectedSourceType = age === 'adult' ? 0x68 : 0x04;
 
@@ -1017,6 +1017,9 @@ function convertProcessedMmToOot(
 
   const pieces = age === 'adult' ? ADULT_PIECES : CHILD_PIECES;
   const bodyTargets = new Map<string, number>();
+  const graph = new PlayerModelGraphCompactor(data, 0);
+  collectPlayerSkeletonForCompaction(graph, data, BASE_OFFSET + sourceHierarchyOffset, age);
+  for (const root of firstPersonRoots) graph.addDisplayListRoot(root);
 
   for (const name of Object.keys(pieces)) {
     if (!isCrossGamePlayerPiece(name)) {
@@ -1034,9 +1037,10 @@ function convertProcessedMmToOot(
       `Processed MM ${age} ${name}`,
     );
     bodyTargets.set(name, target);
-
+    graph.addDisplayListRoot(target);
   }
 
+  data = graph.preserveImagesAcrossPoolWrite(LUT_START, LUT_END);
   data.set(vanilla.subarray(LUT_START, LUT_END), LUT_START);
   data.set(encoder.encode('HEYLOOKHERE'), LUT_START);
   data[LUT_START + 0x0b] = age === 'adult' ? 0x00 : 0x01;
@@ -1159,7 +1163,7 @@ export function prepareOotModel(model: Uint8Array, vanilla: Uint8Array, age: Oot
       data,
       vanilla,
       age,
-      skeleton,
+      Object.values(fps),
       hierarchy,
       preConstants,
       postConstants,
@@ -1255,12 +1259,13 @@ export function prepareOotModel(model: Uint8Array, vanilla: Uint8Array, age: Oot
       throw new Error(`Processed model for ${age} Link is too small`);
     }
 
-    const type = data[LUT_START + 0x0b];
     const expectedType = age === 'adult' ? 0x00 : 0x01;
+    const kind = classifyProcessedPlayerModel(data);
 
-    if (type !== expectedType) {
-      throw new Error(`Processed model is for ${type === 0x00 ? 'adult' : type === 0x01 ? 'child' : 'unknown'} Link, not ${age} Link`);
+    if (kind?.game !== 'oot' || kind.age !== age) {
+      throw new Error(`Expected a processed OoT ${age} model, got ${kind?.game ?? 'unknown game'} ${kind?.age ?? 'unknown age'}`);
     }
+    data[LUT_START + 0x0b] = expectedType;
 
     const headerHierarchy = bufReadU32BE(data, PRE_CONSTANT_START);
 

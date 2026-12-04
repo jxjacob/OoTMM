@@ -1,3 +1,4 @@
+import { modelImageLoad } from './model-image';
 import { equipmentTargetOptions, equipmentTargetOwners, type EquipmentRule, EQUIPMENT_TARGETS, type EquipmentGame, type EquipmentFamily } from '@ootmm/core';
 import { mat4 } from 'gl-matrix';
 export { EQUIPMENT_TARGETS, type EquipmentGame, type EquipmentFamily, type EquipmentTargetInfo } from '@ootmm/core';
@@ -127,62 +128,6 @@ class EquipmentObjectEditor {
     return output;
   }
 
-  private textureByteLength(list: Uint8Array, command: number) {
-    const setImage = bufReadU32BE(list, command);
-    const sizeCode = (setImage >>> 19) & 3;
-    const bpp = [4, 8, 16, 32][sizeCode];
-    const scanEnd = Math.min(list.length, command + 0x80);
-
-    for (let offset = command + 8; offset + 8 <= scanEnd; offset += 8) {
-      const op = list[offset];
-      if (op === 0xfd) break;
-      if (op === 0xf3) {
-        const load = bufReadU32BE(list, offset + 4);
-        const lrs = (load >>> 12) & 0x0fff;
-        return Math.max(Math.ceil(((lrs + 1) * bpp) / 8), 8);
-      }
-    }
-
-    let renderSizeCode = sizeCode;
-    for (let offset = command + 8; offset + 8 <= scanEnd; offset += 8) {
-      const op = list[offset];
-      if (op === 0xfd) break;
-      if (op === 0xf5) {
-        renderSizeCode = (bufReadU32BE(list, offset) >>> 19) & 3;
-      }
-      if (op === 0xf2) {
-        const dimensions = bufReadU32BE(list, offset + 4);
-        const rawWidth = (dimensions >>> 12) & 0x0fff;
-        const rawHeight = dimensions & 0x0fff;
-        if ((rawWidth & 3) === 0 && (rawHeight & 3) === 0) {
-          const width = (rawWidth >>> 2) + 1;
-          const height = (rawHeight >>> 2) + 1;
-          const renderBpp = [4, 8, 16, 32][renderSizeCode];
-          return Math.max(Math.ceil((width * height * renderBpp) / 8), 8);
-        }
-      }
-    }
-
-    throw new Error(
-      `Unable to determine equipment texture size at display-list offset 0x${command.toString(16)}`
-    );
-  }
-
-  private paletteByteLength(list: Uint8Array, command: number) {
-    const scanEnd = Math.min(list.length, command + 0x80);
-    for (let offset = command + 8; offset + 8 <= scanEnd; offset += 8) {
-      const op = list[offset];
-      if (op === 0xfd) break;
-      if (op === 0xf0) {
-        const count = ((bufReadU32BE(list, offset + 4) >>> 14) & 0x03ff) + 1;
-        return count * 2;
-      }
-    }
-    throw new Error(
-      `Unable to determine equipment palette size at display-list offset 0x${command.toString(16)}`
-    );
-  }
-
   processListAddr(address: number): number {
     if (!this.segments.has(address >>> 24)) return address;
     const cached = this.seenLists.get(address >>> 0);
@@ -231,21 +176,9 @@ class EquipmentObjectEditor {
         bufWriteU32BE(list, offset + 4, this.copy(address, 0x40));
       } else if (op === 0xde) {
         bufWriteU32BE(list, offset + 4, this.processListAddr(address));
-      } else if (op === 0xfd && offset + 16 <= list.length) {
-        const nextOp = list[offset + 8];
-        if (nextOp === 0xf5) {
-          bufWriteU32BE(
-            list,
-            offset + 4,
-            this.copy(address, this.textureByteLength(list, offset)),
-          );
-        } else if (nextOp === 0xe8) {
-          bufWriteU32BE(
-            list,
-            offset + 4,
-            this.copy(address, this.paletteByteLength(list, offset)),
-          );
-        }
+      } else if (op === 0xfd && this.segments.has(address >>> 24)) {
+        const image = modelImageLoad(list, offset, list.length);
+        bufWriteU32BE(list, offset + 4, this.copy(address, image.byteLength));
       }
     }
 

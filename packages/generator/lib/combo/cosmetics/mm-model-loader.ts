@@ -1,3 +1,4 @@
+import { classifyProcessedPlayerModel } from '@ootmm/core';
 import { bufReadU32BE, bufWriteU32BE } from '../util/buffer';
 import { firstPersonArmParts, OOT_LINK_ADULT_OFFSETS, OOT_LINK_CHILD_OFFSETS } from './player-model';
 import { ObjectEditor } from '../custom/object-editor';
@@ -945,8 +946,8 @@ function collectMmSkeletonForCompaction(
   data: Uint8Array,
   age: MmModelAge,
   bodyTexturePolicy: MmBodyTexturePolicy,
+  hierarchyOffset = HIERARCHY - BASE_OFFSET,
 ): CompactedMmSkeleton {
-  const hierarchyOffset = HIERARCHY - BASE_OFFSET;
   if (hierarchyOffset < 0 || hierarchyOffset + 0x0c > data.length) {
     throw new Error(`Invalid MM ${age} hierarchy while compacting`);
   }
@@ -1386,17 +1387,16 @@ function readProcessedOotLutTarget(data: Uint8Array, address: number, descriptio
 }
 
 function convertProcessedOotToMm(
-  input: Uint8Array,
+  data: Uint8Array,
   vanilla: Uint8Array,
   code: Uint8Array,
   age: MmModelAge,
-  skeletonTemplate: Uint8Array,
+  firstPersonRoots: number[],
 ): Uint8Array {
-  let data = new Uint8Array(input);
   const sourceType = data[LUT_START + 0x0b];
-  const expectedSourceType = age === 'adult' ? 0x00 : 0x01;
+  const kind = classifyProcessedPlayerModel(data);
 
-  if (sourceType !== expectedSourceType) {
+  if (kind?.game !== 'oot' || kind.age !== age) {
     throw new Error(
       `Processed cross-game model is not an OoT ${age} model ` +
       `(type 0x${sourceType.toString(16)})`,
@@ -1417,6 +1417,9 @@ function convertProcessedOotToMm(
 
   const sourceLuts = ootProcessedBodyLuts(age);
   const pieces = new Map<string, number>();
+  const graph = new PlayerModelGraphCompactor(data, 0);
+  collectMmSkeletonForCompaction(graph, data, age, 'preserve-all', sourceHierarchyOffset);
+  for (const root of firstPersonRoots) graph.addDisplayListRoot(root);
 
   for (const name of Object.keys(MM_PIECES)) {
     if (!isCrossGamePlayerPiece(name)) {
@@ -1435,8 +1438,9 @@ function convertProcessedOotToMm(
       `Processed OoT ${age} ${name}`,
     );
     pieces.set(name, target);
-
+    graph.addDisplayListRoot(target);
   }
+  data = graph.preserveImagesAcrossPoolWrite(LUT_START, LUT_END);
   writePool(data, age, vanilla, code, pieces);
   const hierarchyOffset = HIERARCHY - BASE_OFFSET;
   bufWriteU32BE(data, hierarchyOffset, sourceLimbTable);
@@ -1488,7 +1492,7 @@ export function prepareMmModel(
       vanilla,
       code,
       age,
-      skeletonTemplate,
+      Object.values(fps),
     );
   } else if (!processed) {
     const rawManifest = manifest!;

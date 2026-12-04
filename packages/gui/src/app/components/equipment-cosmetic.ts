@@ -1,4 +1,4 @@
-import { equipmentFileRules, equipmentTargetOwners, EQUIPMENT_TARGETS, type EquipmentRule, type EquipmentGame, type EquipmentFamily } from '@ootmm/core';
+import { classifyProcessedPlayerModel, equipmentFileRules, equipmentTargetOwners, EQUIPMENT_TARGETS, type EquipmentRule, type EquipmentGame, type EquipmentFamily } from '@ootmm/core';
 export { EQUIPMENT_TARGETS, type EquipmentGame, type EquipmentFamily, type EquipmentTargetInfo as EquipmentTarget } from '@ootmm/core';
 export { equipmentTargetOptions as targetsForItem, defaultEquipmentTarget as defaultTarget } from '@ootmm/core';
 export type { EquipmentRule } from '@ootmm/core';
@@ -18,7 +18,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const PAK_MAGIC = encoder.encode('ModLoader64\0');
 const PLAYAS_MAGIC = encoder.encode('!PlayAsManifest0');
-const MODEL_MAGIC = encoder.encode('MODLOADER64');
 const EQUIP_MAGIC = encoder.encode('EQUIPMANIFEST');
 const EQUIP_CATEGORY_MAGIC = encoder.encode('EQUIPMENTCAT');
 const CONFIG_MAGIC = encoder.encode('OOTMMEQCFG1');
@@ -193,25 +192,6 @@ async function pakZobjs(data: Uint8Array) {
   return out;
 }
 
-type PreparedKind = { game: EquipmentGame; age: 'adult' | 'child' | null };
-
-function classifyPrepared(data: Uint8Array): PreparedKind | null {
-  if (data.length < 0x5010 || !bytesEqual(data, 0x5000, MODEL_MAGIC)) return null;
-
-  const type = data[0x500b];
-  const hierarchy = readU32(data, 0x500c);
-
-  if (type === 0x00) return { game: 'oot', age: 'adult' };
-  if (type === 0x01) return { game: 'oot', age: 'child' };
-  if (type === 0x04) return { game: 'mm', age: 'child' };
-  if (type === 0x68) return { game: 'mm', age: 'adult' };
-
-  if (hierarchy === 0x06005380) return { game: 'oot', age: 'adult' };
-  if (hierarchy === 0x060053a8) return { game: 'oot', age: 'child' };
-  if (hierarchy === 0x06005420) return { game: 'mm', age: null };
-  return null;
-}
-
 function preparedLutPresent(data: Uint8Array, offset: number) {
   if (offset < 0 || offset + 8 > data.length) return false;
   const command = readU32(data, offset);
@@ -263,7 +243,7 @@ const PREPARED_EQUIPMENT: Record<string, {
 };
 
 function inspectPrepared(data: Uint8Array, part: string) {
-  const kind = classifyPrepared(data);
+  const kind = classifyProcessedPlayerModel(data);
   if (!kind) return [];
 
   const out: EquipmentDetectedItem[] = [];

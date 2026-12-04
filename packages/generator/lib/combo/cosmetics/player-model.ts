@@ -1,3 +1,5 @@
+import { modelImageLoad } from './model-image';
+import { classifyProcessedPlayerModel } from '@ootmm/core';
 import { RomBuilder } from '../rom-builder';
 import { bufReadU16BE, bufReadU32BE, bufWriteU16BE, bufWriteU32BE } from '../util/buffer';
 
@@ -743,31 +745,8 @@ export function isProcessedPlayerModel(data: Uint8Array) {
 }
 
 export function classifyPlayerModel(data: Uint8Array): { game: PlayerModelGame | null, age: PlayerModelAge | null } {
-  if (isProcessedPlayerModel(data)) {
-    const type = data[0x500b];
-    const hierarchy = bufReadU32BE(data, 0x500c);
-
-    switch (type) {
-    case 0x00:
-      return { game: 'oot', age: 'adult' };
-    case 0x01:
-      return { game: 'oot', age: 'child' };
-    case 0x04:
-      return { game: 'mm', age: 'child' };
-    case 0x68:
-      return { game: 'mm', age: 'adult' };
-    }
-
-    if (hierarchy === 0x06005380) {
-      return { game: 'oot', age: 'adult' };
-    }
-    if (hierarchy === 0x060053a8) {
-      return { game: 'oot', age: 'child' };
-    }
-    if (hierarchy === 0x06005420) {
-      return { game: 'mm', age: null };
-    }
-  }
+  const processed = classifyProcessedPlayerModel(data);
+  if (processed) return processed;
 
   const manifest = decoder.decode(data.subarray(Math.max(0, data.length - 0x4000)));
   if (!manifest.includes('!PlayAsManifest0')) {
@@ -1782,6 +1761,37 @@ export class PlayerModelGraphCompactor {
     );
   }
 
+  /* Legacy processed objects can start their texels immediately after their
+   * own hierarchy. Move live images before writing the other game's LUT. */
+  preserveImagesAcrossPoolWrite(start: number, end: number) {
+    const data = this.source;
+    const images = [...this.textureReferences, ...this.paletteReferences.map(ref => ({
+      ...ref, byteLength: ref.count * 2,
+    }))];
+    const ranges = this.mergeRanges(images.map(ref => ({
+      start: ref.address & 0xffffff,
+      end: (ref.address & 0xffffff) + ref.byteLength,
+    })).filter(r => r.start < end && r.end > start));
+    if (!ranges.length) return data;
+
+    let size = align16(data.length);
+    const copies = ranges.map(range => {
+      if (range.end > data.length) throw new Error('Player model image extends beyond its object');
+      const dest = size;
+      size = align16(size + range.end - range.start);
+      return { ...range, dest };
+    });
+    const out = new Uint8Array(size);
+    out.set(data);
+    for (const range of copies) out.set(data.subarray(range.start, range.end), range.dest);
+    for (const ref of images) {
+      const offset = ref.address & 0xffffff;
+      const range = copies.find(r => offset >= r.start && offset + ref.byteLength <= r.end);
+      if (range) bufWriteU32BE(out, ref.commandOffset + 4, 0x06000000 + range.dest + offset - range.start);
+    }
+    return out;
+  }
+
   private segmentOffset(address: number) {
     return address & 0x00ffffff;
   }
@@ -1843,63 +1853,11 @@ export class PlayerModelGraphCompactor {
     throw new Error(`Unterminated player display list at 0x${address.toString(16)}`);
   }
 
-  private textureByteLength(command: number, end: number) {
-    const setImage = bufReadU32BE(this.source, command);
-    const sizeCode = (setImage >>> 19) & 3;
-    const bpp = [4, 8, 16, 32][sizeCode];
-
-    const scanEnd = Math.min(end, command + 0x80);
-    for (let offset = command + 8; offset + 8 <= scanEnd; offset += 8) {
-      const op = this.source[offset];
-
-      if (op === 0xfd) {
-        break;
-      }
-
-      if (op === 0xf3) {
-        const load = bufReadU32BE(this.source, offset + 4);
-        const lrs = (load >>> 12) & 0xfff;
-        return Math.max(Math.ceil(((lrs + 1) * bpp) / 8), 8);
-      }
-    }
-    if (command + 0x38 <= end) {
-      const renderTile = bufReadU32BE(this.source, command + 0x28);
-      const renderSizeCode = (renderTile >>> 19) & 3;
-      const renderBpp = [4, 8, 16, 32][renderSizeCode];
-      const dimensions = bufReadU32BE(this.source, command + 0x34);
-      const width = (((dimensions >>> 12) & 0xfff) / 4) + 1;
-      const height = ((dimensions & 0xfff) / 4) + 1;
-      return Math.max(Math.ceil((width * height * renderBpp) / 8), 8);
-    }
-
-    throw new Error(`Unable to determine texture size at 0x${command.toString(16)}`);
-  }
-
-  private paletteCount(command: number, end: number) {
-    const scanEnd = Math.min(end, command + 0x80);
-    for (let offset = command + 8; offset + 8 <= scanEnd; offset += 8) {
-      const op = this.source[offset];
-
-      if (op === 0xfd) {
-        break;
-      }
-
-      if (op === 0xf0) {
-        return ((bufReadU32BE(this.source, offset + 4) >>> 14) & 0x3ff) + 1;
-      }
-    }
-
-    if (command + 0x28 <= end) {
-      return ((bufReadU32BE(this.source, command + 0x24) & 0xffffff) >> 14) + 1;
-    }
-
-    throw new Error(`Unable to determine palette size at 0x${command.toString(16)}`);
-  }
-
   private tryParseCi8Pair(
       listOffset: number,
       command: number,
       end: number,
+      textureByteLength: number,
   ): Ci8Pair | null {
     const prefix = [0xfd, 0xf5, 0xe6, 0xf3, 0xe7, 0xf5];
     if (command + prefix.length * 8 > end) {
@@ -1969,7 +1927,6 @@ export class PlayerModelGraphCompactor {
       return null;
     }
 
-    const textureByteLength = this.textureByteLength(textureCommand, end);
 
     let width: number;
     let height: number;
@@ -2025,6 +1982,7 @@ export class PlayerModelGraphCompactor {
       listOffset: number,
       command: number,
       end: number,
+      textureByteLength: number,
   ): StandardTexturePair | null {
     const prefix = [0xfd, 0xf5, 0xe6, 0xf3, 0xe7, 0xf5];
     if (command + prefix.length * 8 > end) {
@@ -2041,7 +1999,6 @@ export class PlayerModelGraphCompactor {
       return null;
     }
 
-    const textureByteLength = this.textureByteLength(command, end);
     const renderTileCommand = command + 5 * 8;
     const renderTileWord = bufReadU32BE(this.source, renderTileCommand);
     const renderSize = (renderTileWord >>> 19) & 3;
@@ -2104,6 +2061,7 @@ export class PlayerModelGraphCompactor {
       listOffset: number,
       command: number,
       end: number,
+      textureByteLength: number,
   ): DirectTexturePair | null {
     const prefix = [0xfd, 0xf5, 0xe6, 0xf3, 0xe7, 0xf5];
     if (command + prefix.length * 8 > end) {
@@ -2145,7 +2103,6 @@ export class PlayerModelGraphCompactor {
       return null;
     }
 
-    const textureByteLength = this.textureByteLength(textureCommand, end);
     const sourceBpp = [4, 8, 16, 32][sourceSize];
 
     let width: number;
@@ -2376,41 +2333,36 @@ export class PlayerModelGraphCompactor {
         throw new Error(`Truncated texture command at 0x${command.toString(16)}`);
       }
 
-      const nextOp = this.source[command + 8];
-      if (nextOp === 0xf5) {
+      const image = modelImageLoad(this.source, command, end);
+      if (!image.palette) {
         this.textureReferences.push({
           listOffset: offset,
           commandOffset: command,
           address: target,
-          byteLength: this.textureByteLength(command, end),
+          byteLength: image.byteLength,
         });
 
-        const pair = this.tryParseCi8Pair(offset, command, end);
+        const pair = this.tryParseCi8Pair(offset, command, end, image.byteLength);
         if (pair !== null) {
           this.ci8Pairs.push(pair);
         }
 
-        const directPair = this.tryParseDirectTexturePair(offset, command, end);
+        const directPair = this.tryParseDirectTexturePair(offset, command, end, image.byteLength);
         if (directPair !== null) {
           this.directTexturePairs.push(directPair);
         }
 
-        const standardPair = this.tryParseStandardTexturePair(offset, command, end);
+        const standardPair = this.tryParseStandardTexturePair(offset, command, end, image.byteLength);
         if (standardPair !== null) {
           this.standardTexturePairs.push(standardPair);
         }
-      } else if (nextOp === 0xe8) {
+      } else {
         this.paletteReferences.push({
           listOffset: offset,
           commandOffset: command,
           address: target,
-          count: this.paletteCount(command, end),
+          count: image.byteLength / 2,
         });
-      } else {
-        throw new Error(
-            `Unsupported segment-06 texture reference at 0x${command.toString(16)} ` +
-            `(next opcode 0x${nextOp.toString(16)})`,
-        );
       }
     }
 
