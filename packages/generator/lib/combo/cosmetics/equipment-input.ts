@@ -194,7 +194,8 @@ class EquipmentObjectEditor {
   importMesh(item: EquipmentSourceItem, roots: number[], game: EquipmentGame, role: string) {
     const lists = roots.map(root => {
       const address = this.processListAddr(root);
-      const setup = game === 'oot' ? ootPartMaterial(item.sourceData, root) : [];
+      const setup = game === 'oot' || (item.nativeGame === 'oot' && item.family === 'sword')
+        ? ootPartMaterial(item.sourceData, root) : [];
       return setup.length ? this.appendCommands([...setup, 0xde010000, address]) : address;
     });
     const mesh = lists.length === 1 ? lists[0] : this.append(this.combineListsAddrs(lists));
@@ -1083,7 +1084,7 @@ export function directEquipmentObject(game: EquipmentGame, name: string, roots: 
   let backRoot = 0;
   const sheath = item.family === 'sword' ? rootPlan(item, 'sheath') : null;
   let sheathRoot = 0;
-  if ((game === 'oot' || id === 'shield:hylian' || sheath) && (item.family === 'sword' || item.family === 'shield')) {
+  if (item.family === 'sword' || (item.family === 'shield' && (game === 'oot' || id === 'shield:hylian'))) {
     const plan = item.roles.hilt?.length ? item.roles.hilt : rootPlan(item, 'main');
     if (Array.isArray(plan)) {
       editor.loadSegment(0x0a, null);

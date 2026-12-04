@@ -352,6 +352,11 @@ static int Form_RunPlayerAction(FormCombatActor* combat, PlayState* play, Player
         if (!gOotFormRemainingHops || player->yDistToLedge >= 150.f * ((f32*)player->ageProperties)[2])
             player->ledgeClimbType = 0;
     }
+    else if (climbType > 3 && !(player->stateFlags1 & PLAYER_ACTOR_STATE_WATER))
+    {
+        /* MM lets Deku step up low ledges but never jump up a high ledge from the ground. */
+        player->ledgeClimbType = 0;
+    }
     void* previousAction = player->actionFunc;
     f32 previousOffset = player->actor.shape.yOffset;
     ((void (*)(Player*, PlayState*))previousAction)(player, play);

@@ -1635,6 +1635,39 @@ static u16 Player_ExtendedSwordObject(MmSwordId sword)
     return CUSTOM_OBJECT_ID_EQ_BIGGORON_SWORD;
 }
 
+static Gfx* Player_ExtendedSwordSheath(u16 swordId, s32 drawn)
+{
+    void* sword = NULL;
+    Gfx* sheath = NULL;
+    void* stock;
+    u32 dlist;
+
+    if (comboHasEquipmentOverride(swordId))
+    {
+        dlist = comboSwordSheathDlist(swordId, drawn, comboIsLinkAdult());
+        if (dlist || !drawn)
+            sword = comboGetObject(swordId);
+        if (sword && dlist)
+            return Player_CustomEquipment(0, sword, dlist);
+    }
+
+    if (drawn || sword)
+    {
+        stock = comboGetObject(CUSTOM_OBJECT_ID_EQ_SHEATH_SWORD_OOT_ADULT_EMPTY);
+        dlist = CUSTOM_OBJECT_EQ_SHEATH_SWORD_OOT_ADULT_EMPTY_0;
+    }
+    else
+    {
+        stock = comboGetObject(CUSTOM_OBJECT_ID_EQ_SHEATH_SWORD_OOT_ADULT_FULL);
+        dlist = CUSTOM_OBJECT_EQ_SHEATH_SWORD_OOT_ADULT_FULL_0;
+    }
+    if (stock)
+        sheath = Player_CustomEquipment(0, stock, dlist);
+    if (sword)
+        return Player_CustomEquipment((u32)sheath, sword, comboBackEquipmentDlist(swordId, TRUE));
+    return sheath;
+}
+
 static s32 Player_UsesChildHylianShield(Player* player)
 {
     return player->transformation == MM_PLAYER_FORM_HUMAN && player->currentShield != 0 && MmShield_GetEquipped() == MM_SHIELD_HYLIAN && !comboCheckItemAgeReqMm(ITEM_MM_SHIELD_HYLIAN);
@@ -2048,12 +2081,7 @@ int Player_OverrideLimbWrapper(PlayState* play, s32 limbIndex, Gfx** dList, Vec3
 
         if (limbIndex == PLAYER_LIMB_SHEATH)
         {
-            MmSwordId sword;
-            void* obj = NULL;
-            u32 sheathDlist;
-
-            MmSword_EnsureState();
-            sword = MmSword_GetEquipped();
+            MmSwordId sword = MmSword_GetEquipped();
 
             if (Player_IsExtendedSword(sword))
             {
@@ -2062,21 +2090,12 @@ int Player_OverrideLimbWrapper(PlayState* play, s32 limbIndex, Gfx** dList, Vec3
                      player->leftHandType == PLAYER_MODELTYPE_LH_TWO_HAND_SWORD) &&
                     Player_GetActiveCustomSword(player) == sword;
 
-                u16 swordId = Player_ExtendedSwordObject(sword);
-                sheathDlist = comboSwordSheathDlist(swordId, isDrawn, comboIsLinkAdult());
-                if (sheathDlist)
-                    obj = comboGetObject(swordId);
-                else
+                Gfx* sheath = Player_ExtendedSwordSheath(Player_ExtendedSwordObject(sword), isDrawn);
+                if (sheath)
                 {
-                    obj = comboGetObject(isDrawn ? CUSTOM_OBJECT_ID_EQ_SHEATH_SWORD_OOT_ADULT_EMPTY : CUSTOM_OBJECT_ID_EQ_SHEATH_SWORD_OOT_ADULT_FULL);
-                    sheathDlist = isDrawn ? CUSTOM_OBJECT_EQ_SHEATH_SWORD_OOT_ADULT_EMPTY_0 : CUSTOM_OBJECT_EQ_SHEATH_SWORD_OOT_ADULT_FULL_0;
+                    *dList = sheath;
+                    return FALSE;
                 }
-            }
-
-            if (obj)
-            {
-                *dList = Player_CustomEquipment(0, obj, sheathDlist);
-                return FALSE;
             }
 
             if (comboIsLinkAdult() && sword >= MM_SWORD_KOKIRI && sword <= MM_SWORD_GILDED)
