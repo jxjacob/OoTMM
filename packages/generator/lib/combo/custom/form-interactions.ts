@@ -3,7 +3,7 @@ import { bufReadU16BE, bufReadU32BE, bufWriteU16BE, bufWriteU32BE } from '../uti
 export function buildFormInteractions(player: Uint8Array, keep: Uint8Array, code: Uint8Array) {
   const forms = [
     { index: 3, doors: [0xe280, 0xe288] }, 
-    { index: 1, doors: [0xe1b8, 0xe1c0] }, 
+    { index: 1, doors: [0xe1b8, 0xe1c0], blockedItems: [0x11] },
     { index: 2, doors: [0xe3c8, 0xe3d0] }, 
     { index: 0, doors: [0xd578, 0xd588] }, 
   ];
@@ -30,7 +30,7 @@ export function buildFormInteractions(player: Uint8Array, keep: Uint8Array, code
       restrictions[0x12] !== 1 || restrictions[0x72] !== 1 || restrictions[3 * 0x72 + 9] !== 1)
     throw new Error('Invalid MM player form item restrictions');
   const bytes = new Uint8Array(forms.length * 0x180);
-  forms.forEach(({ index, doors }, i) => {
+  forms.forEach(({ index, doors, blockedItems = [] }, i) => {
     const properties = 0x2dfa8 + index * 0xdc;
     const dest = i * 0x180;
     bytes.set(player.subarray(properties, properties + 0x92), dest);
@@ -57,7 +57,7 @@ export function buildFormInteractions(player: Uint8Array, keep: Uint8Array, code
       const start = 0x11a354 + row * 36;
       bytes.set(code.subarray(start, start + 36), dest + 0x110 + water * 36);
     }
-    for (const item of [0x05, 0x0d, 0x0e, 0x13]) { 
+    for (const item of [0x05, 0x0d, 0x0e, 0x13, ...blockedItems]) {
       bytes[dest + 0x158 + (item >>> 3)] |= 1 << (item & 7);
     }
     for (const [ootItem, mmItem] of itemColumns) {

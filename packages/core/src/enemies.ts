@@ -2784,6 +2784,8 @@ export function enemyOotSceneMemoryReports(plan: EnemyPlan, options: EnemyMemory
   }
   const formBudgets = [ootFormMemory(options, 1), ootFormMemory(options, 2)];
   const extra = ootSupplementalMemoryRows(plan, options, scene => layouts.get(scene) ?? false);
+  const costedSources = new Set(extra.map(row => row.source));
+  const pendingSpawns = OOT_DYNAMIC_PLANNER_SLOTS.filter(slot => plannedSources.has(slot.key) && !costedSources.has(slot.key));
   const scenes = new Set([...layouts.keys(), ...extra.map(r => r.scene)]);
   return [...scenes].flatMap(scene => {
     const rows = plan.filter(row => row.ootr?.location.scene === scene);
@@ -2802,6 +2804,8 @@ export function enemyOotSceneMemoryReports(plan: EnemyPlan, options: EnemyMemory
       count.set(room, (count.get(room) ?? 0) + 1);
     }
     for (const row of extra) if (row.scene === scene) add(row.room, row.cost);
+    if (!mq || scene > 9)
+      for (const slot of pendingSpawns) if (slot.scene === scene) add(slot.room, { shared: {}, instances: 0, actors: 1 });
     for (const row of ootPreservedSpawnMemoryRows(plannedSources, options, scene, mq)) add(row.room, row.cost);
     const rooms = [...new Set([...ootMemoryRooms(scene, mq), ...byRoom.keys()])];
     const baseline = (room: number) => Math.max(0, (roomCounts as Readonly<Record<string, number>>)[`${scene}/${room}/${mq}`] ?? 32) - (count.get(room) ?? 0);

@@ -7,7 +7,7 @@ export type OotFormOptions = Partial<Pick<Settings,
 
 export const OOT_FORM_BANKS = [
   { name: 'Deku', bytes: 62256 },
-  { name: 'Goron', bytes: 47840 },
+  { name: 'Goron', bytes: 47952 },
   { name: 'Zora', bytes: 64960 },
   { name: 'Fierce_Deity', bytes: 20272 },
 ] as const;
@@ -24,12 +24,8 @@ export const OOT_FORM_ACTORS = [
 ] as const;
 
 const nativeActors = OOT_GAMEPLAY_MEMORY.actors;
-const arrowElements = nativeActors.filter(actor => [0x10a, 0x10b, 0x10c].includes(actor.id));
-const arrowParents = nativeActors.find(actor => actor.id === 0x16)!;
-if (arrowElements.length !== 3 || arrowElements.some(actor => actor.allocationType !== 1 || actor.count !== arrowParents.count))
-  throw Error('Refresh the OoT elemental arrow actor reserve');
-const nativeSlots = nativeActors.reduce((sum, actor) => sum + actor.count, 0) -
-  arrowElements.reduce((sum, actor) => sum + actor.count, 0) + arrowParents.count;
+const nativeSlots = nativeActors.filter(actor => actor.allocationType !== 1).reduce((sum, actor) => sum + actor.count, 0) +
+  Math.max(0, ...nativeActors.filter(actor => actor.allocationType === 1).map(actor => actor.count));
 
 export function ootFormMemory(options: OotFormOptions, rooms: 1 | 2) {
   const enabled = [!!options.dekuMaskOot && options.dekuMaskOot !== 'off', !!options.goronMaskOot,

@@ -77,8 +77,8 @@ int Form_RunGoronRoll(FormCombatActor* combat, PlayState* play, Player* player)
     if (!OotForm_GoronRolling() && !Form_GoronTransition(play))
         return 0;
     if (player->csAction || Play_InCsMode(play) || play->msgCtx.msgMode || play->transitionTrigger ||
-        player->doorType != PLAYER_DOORTYPE_NONE || OotForm_IsClimbing(player) ||
-        (player->stateFlags1 & (PLAYER_STATE1_26 | PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING |
+        player->actionFunc == OverlayAddr(0x8084daa0) || OotForm_IsClimbing(player) ||
+        (player->stateFlags1 & (PLAYER_STATE1_26 | PLAYER_STATE1_29 | PLAYER_STATE1_DEAD | PLAYER_STATE1_TALKING |
                                PLAYER_ACTOR_STATE_GET_ITEM | PLAYER_ACTOR_STATE_HOLD_ITEM)))
         return 0;
     if (sPendingState)
@@ -196,6 +196,21 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
     sRollHitFrame = ~0u;
     sRollInput = *input;
     sRollStickYaw = Form_AdjustMovementStick(input, &sRollInput);
+    if (combat->meleePose == &gPlayerAnim_form_goron_run_curl || combat->meleePose == &gPlayerAnim_pg_maru_change)
+        combat->meleePose = NULL;
+    int openDoor = player->doorType != PLAYER_DOORTYPE_NONE && (input->press.button & A_BUTTON);
+    if (openDoor || player->actionFunc == OverlayAddr(0x8084daa0) || Play_InCsMode(play) ||
+        play->msgCtx.msgMode || play->pauseCtx.state || play->transitionTrigger ||
+        (player->stateFlags1 & (PLAYER_STATE1_29 | PLAYER_ACTOR_STATE_HOLD_ITEM |
+                                PLAYER_ACTOR_STATE_TRANSITION | PLAYER_ACTOR_STATE_FROZEN)))
+    {
+        if (openDoor && (state->curlFrame || state->rolling))
+            player->speedXZ = actor->speed = 0.f;
+        Form_ResetGoronMagic(combat, play);
+        memset(state, 0, sizeof(*state));
+        actor->shape.rot.z = 0;
+        return;
+    }
     if (state->curlFrame || state->rolling) {
         input->cur.stick_x = input->cur.stick_y = input->rel.stick_x = input->rel.stick_y = 0;
         input->cur.button &= ~Z_TRIG;
@@ -204,16 +219,6 @@ void Form_UpdateGoronRoll(FormCombatActor* combat, PlayState* play, Player* play
         player->focusActor = NULL;
         player->stateFlags1 &= ~(PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS |
                                  PLAYER_STATE1_PARALLEL | PLAYER_STATE1_Z_TARGETING);
-    }
-    if (combat->meleePose == &gPlayerAnim_form_goron_run_curl || combat->meleePose == &gPlayerAnim_pg_maru_change)
-        combat->meleePose = NULL;
-    if (Play_InCsMode(play) || play->msgCtx.msgMode || play->pauseCtx.state || play->transitionTrigger ||
-        (player->stateFlags1 & (PLAYER_ACTOR_STATE_HOLD_ITEM | PLAYER_ACTOR_STATE_TRANSITION | PLAYER_ACTOR_STATE_FROZEN)))
-    {
-        Form_ResetGoronMagic(combat, play);
-        memset(state, 0, sizeof(*state));
-        actor->shape.rot.z = 0;
-        return;
     }
     int grounded = !!(actor->bgCheckFlags & BGCHECKFLAG_GROUND);
     if (!state->curlFrame && !state->rolling && (input->press.button & A_BUTTON) &&
